@@ -1155,6 +1155,8 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
 
                                         dp.setAutorizado(nt.optString("autorizado", ""));
                                         dp.setActivo(nt.optBoolean("activo", true));
+                                        boolean esNpBanco = parsearBanderaNpBanco(nt);
+                                        dp.setNotapedidobco(esNpBanco);
 
                                         String numNP = nt.optString("numeroNP", "0");
                                         if (numNP == null || numNP.trim().isEmpty() || numNP.equals("null")) {
@@ -1188,11 +1190,11 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                 // Agrupar: 1 fila por prepedido con todos sus detalles
                 listPrepedido = agruparPorPrepedido(listPrepedido);
                 this.listPrepedidoCompleta = new java.util.ArrayList<>(listPrepedido);
+                cargarSellosPrepedidos();
+                cargarFacturasPrepedidos();
                 filtrarAutorizados();
             }
             cargarAsignacionPetroTerminal();
-            cargarSellosPrepedidos();
-            cargarFacturasPrepedidos();
             // habilitarBusqueda();
         } catch (Exception e) {
             e.printStackTrace();
@@ -1226,82 +1228,174 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                 PrepedidoSolicitud agrupado = mapa.get(clave);
                 if (row.getDetalle() != null)
                     agrupado.getDetalle().addAll(row.getDetalle());
+                if (!esNumeroNpValido(agrupado.getNumeroNotaPedidoGenerada())
+                        && esNumeroNpValido(row.getNumeroNotaPedidoGenerada())) {
+                    agrupado.setNumeroNotaPedidoGenerada(row.getNumeroNotaPedidoGenerada());
+                }
             }
         }
         return new java.util.ArrayList<>(mapa.values());
     }
 
+    private boolean esNumeroNpValido(String num) {
+        if (num == null) {
+            return false;
+        }
+        String t = num.trim();
+        return !t.isEmpty() && !"0".equals(t) && !"00".equals(t) && !"null".equalsIgnoreCase(t);
+    }
+
+    /**
+     * Interpreta el campo notaPedidoBco / notapedidobco del JSON de
+     * buscarprepedidosgestionintegral (puede llegar como boolean o String SI/S/true/1).
+     */
+    private boolean parsearBanderaNpBanco(JSONObject nt) {
+        if (nt == null) {
+            return false;
+        }
+        String[] claves = { "notaPedidoBco", "notapedidobco", "notaPedidoBanco" };
+        for (String clave : claves) {
+            if (nt.has(clave) && !nt.isNull(clave)) {
+                Object val = nt.get(clave);
+                if (val instanceof Boolean) {
+                    return (Boolean) val;
+                }
+                String s = val.toString().trim();
+                if ("true".equalsIgnoreCase(s) || "SI".equalsIgnoreCase(s)
+                        || "S".equalsIgnoreCase(s) || "1".equals(s)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private String normalizarFechaYmd(String fecha) {
+        if (fecha == null) {
+            return "";
+        }
+        String f = fecha.trim();
+        if (f.length() >= 10) {
+            f = f.substring(0, 10);
+        }
+        return f.replace('-', '/');
+    }
+
     private void cargarSellosPrepedidos() {
-        if (listPrepedido == null || listPrepedido.isEmpty() || fechaInicial == null || fechaFinal == null) {
+        List<PrepedidoSolicitud> objetivo = (listPrepedidoCompleta != null && !listPrepedidoCompleta.isEmpty())
+                ? listPrepedidoCompleta
+                : listPrepedido;
+        if (objetivo == null || objetivo.isEmpty() || fechaInicial == null) {
             return;
         }
         try {
             SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy/MM/dd");
-            String fI = dateFmt.format(fechaInicial);
-            String fF = dateFmt.format(fechaFinal);
-            String cComer = (codComer != null && !codComer.trim().isEmpty()) ? codComer : "0095";
-            String cTerm = (codTerminal != null && !codTerminal.trim().isEmpty()) ? codTerminal : "-1";
+            // Ampliar ventana de fecha de uso de sellos (fechaInicial - 2 dias hasta max(fechaFinal + 2 dias, hoy))
+            Calendar calIni = Calendar.getInstance();
+            calIni.setTime(fechaInicial);
+            calIni.add(Calendar.DATE, -2);
+            Calendar calFin = Calendar.getInstance();
+            calFin.setTime(fechaFinal != null ? fechaFinal : fechaInicial);
+            calFin.add(Calendar.DATE, 2);
+            Date hoy = new Date();
+            if (calFin.getTime().before(hoy)) {
+                calFin.setTime(hoy);
+            }
+            String fI = dateFmt.format(calIni.getTime());
+            String fF = dateFmt.format(calFin.getTime());
 
-            JSONArray arr = usoSellosServicio.buscarUsoSellos(cComer, cTerm, fI, fF);
-            if (arr != null && arr.length() > 0) {
-                java.util.Map<String, ec.com.infinityone.modelo.EnvioUsoSello> mapSellos = new java.util.HashMap<>();
+            // Consultar buscarUsoSellos por cada par real (comercializadora, terminal) presente en los prepedidos
+            java.util.Set<String> paresComerTerm = new java.util.LinkedHashSet<>();
+            String cComerDefecto = (codComer != null && !codComer.trim().isEmpty()) ? codComer.trim() : "0095";
+            String cTermDefecto = (codTerminal != null && !codTerminal.trim().isEmpty()) ? codTerminal.trim() : "";
+            for (PrepedidoSolicitud sol : objetivo) {
+                if (sol == null || sol.getPrepedido() == null) {
+                    continue;
+                }
+                String cCom = (sol.getPrepedido().getPrepedidoPK() != null
+                        && sol.getPrepedido().getPrepedidoPK().getCodigocomercializadora() != null
+                        && !sol.getPrepedido().getPrepedidoPK().getCodigocomercializadora().trim().isEmpty())
+                                ? sol.getPrepedido().getPrepedidoPK().getCodigocomercializadora().trim()
+                                : cComerDefecto;
+                String cTer = (sol.getPrepedido().getCodigoterminal() != null
+                        && sol.getPrepedido().getCodigoterminal().getCodigo() != null
+                        && !sol.getPrepedido().getCodigoterminal().getCodigo().trim().isEmpty())
+                                ? sol.getPrepedido().getCodigoterminal().getCodigo().trim()
+                                : cTermDefecto;
+                if (!cTer.isEmpty() && !"-1".equals(cTer)) {
+                    paresComerTerm.add(cCom + "|" + cTer);
+                }
+            }
+            if (paresComerTerm.isEmpty()) {
+                paresComerTerm.add(cComerDefecto + "|" + (!cTermDefecto.isEmpty() ? cTermDefecto : "-1"));
+            }
+
+            List<ec.com.infinityone.modelo.EnvioUsoSello> todosSellos = new ArrayList<>();
+            java.util.Map<String, ec.com.infinityone.modelo.EnvioUsoSello> mapSellos = new java.util.HashMap<>();
+            for (String par : paresComerTerm) {
+                String[] partes = par.split("\\|", -1);
+                JSONArray arr = usoSellosServicio.buscarUsoSellos(partes[0], partes[1], fI, fF);
+                if (arr == null || arr.length() == 0) {
+                    continue;
+                }
                 for (int i = 0; i < arr.length(); i++) {
-                    if (!arr.isNull(i)) {
-                        JSONObject obj = arr.getJSONObject(i);
-                        ec.com.infinityone.modelo.EnvioUsoSello envio = new ec.com.infinityone.modelo.EnvioUsoSello();
-                        envio.setCodigocomercializadora(obj.optString("codigocomercializadora", ""));
-                        envio.setCodigoterminal(obj.optString("codigoterminal", ""));
-                        envio.setCodigocliente(obj.optString("codigocliente", ""));
-                        envio.setPlaca(obj.optString("placa", ""));
-                        envio.setFecha(obj.optString("fecha", ""));
-                        envio.setNombreconductor(obj.optString("nombreconductor", ""));
-                        envio.setNombrecliente(obj.optString("nombrecliente", ""));
-                        envio.setNp1(obj.optString("np1", ""));
-                        envio.setSelloconcatenado(obj.optString("selloconcatenado", ""));
-                        envio.setNpconcatenada(obj.optString("npconcatenada", ""));
+                    if (arr.isNull(i)) {
+                        continue;
+                    }
+                    JSONObject obj = arr.getJSONObject(i);
+                    ec.com.infinityone.modelo.EnvioUsoSello envio = new ec.com.infinityone.modelo.EnvioUsoSello();
+                    envio.setCodigocomercializadora(obj.optString("codigocomercializadora", ""));
+                    envio.setCodigoterminal(obj.optString("codigoterminal", ""));
+                    envio.setCodigocliente(obj.optString("codigocliente", ""));
+                    envio.setPlaca(obj.optString("placa", ""));
+                    envio.setFecha(obj.optString("fecha", ""));
+                    envio.setNombreconductor(obj.optString("nombreconductor", ""));
+                    envio.setNombrecliente(obj.optString("nombrecliente", ""));
+                    envio.setNp1(obj.optString("np1", ""));
+                    envio.setSelloconcatenado(obj.optString("selloconcatenado", ""));
+                    envio.setNpconcatenada(obj.optString("npconcatenada", ""));
+                    todosSellos.add(envio);
 
-                        String np1 = envio.getNp1() != null ? envio.getNp1().trim() : "";
-                        if (!np1.isEmpty()) {
-                            mapSellos.put(np1, envio);
+                    String np1 = envio.getNp1() != null ? envio.getNp1().trim() : "";
+                    if (esNumeroNpValido(np1)) {
+                        mapSellos.put(np1, envio);
+                    }
+                    String npConcat = envio.getNpconcatenada() != null ? envio.getNpconcatenada() : "";
+                    for (String part : npConcat.split(";")) {
+                        String p = part.trim();
+                        if (esNumeroNpValido(p)) {
+                            mapSellos.put(p, envio);
                         }
-                        String npConcat = envio.getNpconcatenada() != null ? envio.getNpconcatenada() : "";
-                        for (String part : npConcat.split(";")) {
-                            String p = part.trim();
-                            if (!p.isEmpty()) {
-                                mapSellos.put(p, envio);
+                    }
+                }
+            }
+
+            if (todosSellos.isEmpty()) {
+                return;
+            }
+
+            // Cruce exacto únicamente por número de Nota de Pedido (tanto NPI como NPB guardan su NP en numeronp al procesar sellos)
+            for (PrepedidoSolicitud sol : objetivo) {
+                if (sol == null || !sol.isRegistroActivo()) {
+                    continue;
+                }
+                ec.com.infinityone.modelo.EnvioUsoSello match = null;
+                if (esNumeroNpValido(sol.getNumeroNotaPedidoGenerada())) {
+                    match = mapSellos.get(sol.getNumeroNotaPedidoGenerada().trim());
+                }
+                if (match == null && sol.getDetalle() != null) {
+                    for (Detalleprepedido det : sol.getDetalle()) {
+                        if (det != null && esNumeroNpValido(det.getNumeronp())) {
+                            match = mapSellos.get(det.getNumeronp().trim());
+                            if (match != null) {
+                                break;
                             }
                         }
                     }
                 }
-
-                for (PrepedidoSolicitud sol : listPrepedido) {
-                    if (sol == null)
-                        continue;
-                    boolean encontrado = false;
-                    ec.com.infinityone.modelo.EnvioUsoSello match = null;
-                    if (sol.getNumeroNotaPedidoGenerada() != null) {
-                        String gen = sol.getNumeroNotaPedidoGenerada().trim();
-                        if (mapSellos.containsKey(gen)) {
-                            encontrado = true;
-                            match = mapSellos.get(gen);
-                        }
-                    }
-                    if (!encontrado && sol.getDetalle() != null) {
-                        for (Detalleprepedido det : sol.getDetalle()) {
-                            if (det != null && det.getNumeronp() != null) {
-                                String dnp = det.getNumeronp().trim();
-                                if (mapSellos.containsKey(dnp)) {
-                                    encontrado = true;
-                                    match = mapSellos.get(dnp);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (encontrado) {
-                        sol.setSellosProcesados(true);
-                        sol.setEnvioUsoSello(match);
-                    }
+                if (match != null) {
+                    sol.setSellosProcesados(true);
+                    sol.setEnvioUsoSello(match);
                 }
             }
         } catch (Exception e) {
@@ -3080,10 +3174,13 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
     }
 
     private void cargarFacturasPrepedidos() {
-        if (listPrepedido == null || listPrepedido.isEmpty()) {
+        List<PrepedidoSolicitud> objetivo = (listPrepedidoCompleta != null && !listPrepedidoCompleta.isEmpty())
+                ? listPrepedidoCompleta
+                : listPrepedido;
+        if (objetivo == null || objetivo.isEmpty()) {
             return;
         }
-        for (PrepedidoSolicitud ps : listPrepedido) {
+        for (PrepedidoSolicitud ps : objetivo) {
             if (ps != null && ps.isGeneradaNpInfinity() && !tieneFacturaGenerada(ps)) {
                 if (ps.getDetalle() != null) {
                     for (Detalleprepedido det : ps.getDetalle()) {
