@@ -146,6 +146,9 @@ public class PrepedidoSolicitud {
 
     @JsonIgnore
     public boolean isGeneradaNpInfinity() {
+        if (isGeneradaNpBanco()) {
+            return false;
+        }
         if (detalle == null || detalle.isEmpty())
             return false;
         for (Detalleprepedido d : detalle) {

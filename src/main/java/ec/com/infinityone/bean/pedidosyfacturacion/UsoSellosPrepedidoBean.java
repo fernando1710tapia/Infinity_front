@@ -209,11 +209,19 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
     private boolean archivoListo;
     private String rutaPdfGenerado;
 
-    /** true cuando el prepedido ya tiene entrega de sellos guardada (modal bloqueado). */
+    /**
+     * true cuando el prepedido ya tiene entrega de sellos guardada (modal
+     * bloqueado).
+     */
     private boolean soloLecturaSellos;
 
     /** PDF de sellos codificado en Base64 para mostrarlo en el visor modal. */
     private String pdfBase64;
+
+    private static final String CONDUCTOR_GUARDADO_KEY = "__GUARDADO__";
+
+    /** Cédula/RUC del conductor seleccionado en el combo del modal Sellos. */
+    private String cedulaConductorSeleccionado;
 
     /**
      * Constructor por defecto
@@ -250,6 +258,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         autotanqueAux.setCompartimento8(new BigDecimal(0));
         autotanqueAux.setCompartimento9(new BigDecimal(0));
         autotanqueAux.setCompartimento10(new BigDecimal(0));
+        seleccionarConductorDeAutotanque();
         calcularSellosUsados();
     }
 
@@ -278,6 +287,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         pdfBase64 = null;
         archivoListo = false;
         rutaPdfGenerado = null;
+        cedulaConductorSeleccionado = null;
     }
 
     public void obtenerComercializadora() {
@@ -382,41 +392,62 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
     }
 
     public void obtenerConductores() {
+        listaConductores = new ArrayList<>();
+        HttpURLConnection connection = null;
         try {
             url = new URL(Fichero.getRUTASERVICIOSPERSISTENCIA().trim() + "ec.com.infinity.modelo.conductor");
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) url.openConnection();
             connection.setDoInput(true);
             connection.setRequestMethod("GET");
             connection.setRequestProperty("Accept", "application/json");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(15000);
 
-            listaConductores = new ArrayList<>();
-            conductor = new Conductor();
-            InputStreamReader reader = new InputStreamReader(connection.getInputStream());
-
-            BufferedReader br = new BufferedReader(reader);
-            String tmp = null;
-            String respuesta = "";
-            while ((tmp = br.readLine()) != null) {
-                respuesta += tmp;
-            }
-            JSONObject conductorJson = new JSONObject(respuesta);
-            JSONArray retorno = conductorJson.getJSONArray("retorno");
-            for (int indice = 0; indice < retorno.length(); indice++) {
-                JSONObject autoT = retorno.getJSONObject(indice);
-                conductor.setCedularuc(autoT.getString("cedularuc"));
-                conductor.setNombre(autoT.getString("nombre"));
-                conductor.setActivo(autoT.getBoolean("activo"));
-                conductor.setUsuarioactual(autoT.getString("usuarioactual"));
-                if (conductor.getActivo()) {
-                    listaConductores.add(conductor);
-                }
-                conductor = new Conductor();
-            }
-
-            System.out.println(connection.getResponseCode());
+            int responseCode = connection.getResponseCode();
+            System.out.println(responseCode);
             System.out.println(connection.getResponseMessage());
-        } catch (IOException e) {
+            if (responseCode != 200) {
+                return;
+            }
+
+            StringBuilder respuesta = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                String tmp;
+                while ((tmp = br.readLine()) != null) {
+                    respuesta.append(tmp);
+                }
+            }
+            JSONObject conductorJson = new JSONObject(respuesta.toString());
+            if (conductorJson.isNull("retorno")) {
+                return;
+            }
+            JSONArray retorno = conductorJson.getJSONArray("retorno");
+            java.util.Set<String> cedulasVistas = new java.util.HashSet<>();
+            for (int indice = 0; indice < retorno.length(); indice++) {
+                if (retorno.isNull(indice)) {
+                    continue;
+                }
+                JSONObject item = retorno.getJSONObject(indice);
+                String ced = item.optString("cedularuc", "").trim();
+                String nom = item.optString("nombre", "").trim();
+                boolean activo = item.optBoolean("activo", false);
+                if (!activo || ced.isEmpty() || !cedulasVistas.add(ced)) {
+                    continue;
+                }
+                Conductor condItem = new Conductor();
+                condItem.setCedularuc(ced);
+                condItem.setNombre(nom);
+                condItem.setActivo(true);
+                condItem.setUsuarioactual(item.optString("usuarioactual", ""));
+                listaConductores.add(condItem);
+            }
+        } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
     }
 
@@ -610,7 +641,8 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             int numeroSellos = 0;
             BigDecimal menosUno = BigDecimal.valueOf(-1.0);
             int contador = 0;
-            // Preservar np1..np6 ya precargadas o digitadas; solo reiniciar los sellos calculados
+            // Preservar np1..np6 ya precargadas o digitadas; solo reiniciar los sellos
+            // calculados
             if (usoSello == null) {
                 usoSello = new UsoSello();
             } else {
@@ -802,6 +834,12 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                     "Debe ingresar al menos la Nota de pedido 1 antes de procesar los sellos.");
             return;
         }
+        String nombreConductorSeleccionado = obtenerNombreConductorSeleccionado();
+        if (nombreConductorSeleccionado.isEmpty()) {
+            this.dialogo(FacesMessage.SEVERITY_WARN,
+                    "Debe seleccionar un conductor antes de procesar los sellos.");
+            return;
+        }
         int SUCCESS_CODE = -1;
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
         String dateI = sdf.format(new Date());
@@ -843,9 +881,9 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             usoSelloImpresion.setCodigocliente(codCliente);
             usoSelloImpresion.setNombrecliente(clienteAux.getNombrecomercial());
             usoSelloImpresion.setPlaca(autotanque.getPlaca());
-            usoSelloImpresion.setNombreconductor(
-                    autotanque.getCedularuc() != null ? autotanque.getCedularuc().getNombre() : "");
-            usoSelloImpresion.setFecha(new SimpleDateFormat("yyyy/MM/dd").format(fechaUso != null ? fechaUso : new Date()));
+            usoSelloImpresion.setNombreconductor(nombreConductorSeleccionado);
+            usoSelloImpresion
+                    .setFecha(new SimpleDateFormat("yyyy/MM/dd").format(fechaUso != null ? fechaUso : new Date()));
             usoSelloImpresion.setNp1(usoSello.getNp1() != null ? usoSello.getNp1().trim() : "");
             StringBuilder npConcat = new StringBuilder();
             String[] npsGuardar = { usoSello.getNp1(), usoSello.getNp2(), usoSello.getNp3(),
@@ -977,7 +1015,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             // usoSelloPost.put("fecha", timestamp);
             // }
             usoSelloPost.put("fecha", fechaUsoStr);
-            usoSelloPost.put("nombreconductor", autotanque.getCedularuc().getNombre());
+            usoSelloPost.put("nombreconductor", nombreConductorSeleccionado);
             usoSelloPost.put("nombrecliente", clienteAux.getNombrecomercial());
             usoSelloPost.put("np6", usoSello.getNp6() != null ? usoSello.getNp6().trim() : "");
             usoSelloPost.put("np5", usoSello.getNp5() != null ? usoSello.getNp5().trim() : "");
@@ -1017,6 +1055,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                     this.prepedidoActual.setSellosProcesados(true);
                     this.prepedidoActual.setEnvioUsoSello(usoSelloImpresion);
                     this.prepedidoActual.setRutaPdfSellos(this.rutaPdfGenerado);
+                    vincularNpEnDetallePrepedidoSiFalta(usoSello.getNp1());
                 }
                 this.soloLecturaSellos = true;
                 if (this.archivoListo && this.pdfBase64 != null && !this.pdfBase64.isEmpty()) {
@@ -1037,8 +1076,6 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                 archivoListo = false;
                 System.out.println("FT::METODO adquirirUsoSello():. " + SUCCESS_CODE
                         + " EN EL ELSE DEL if (SUCCESS_CODE == 200) {");
-                this.dialogo(FacesMessage.SEVERITY_FATAL, SUCCESS_CODE
-                        + "- No se ha podido asignar los sellos a los pedidos, Verifique si se está duplicando la primera Nota de Pedido");
                 respuestavalidarExistenciaSelloUsado = "- No se ha podido asignar los sellos a los pedidos, Verifique si se está duplicando la primera Nota de Pedido";
                 generarReporteAuxFalla(respuestavalidarExistenciaSelloUsado);
             }
@@ -1977,9 +2014,16 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
     }
 
     /**
-     * Imprime o prepara el PDF de sellos para un prepedido que ya tiene sellos asignados.
+     * Imprime o prepara el PDF de sellos para un prepedido que ya tiene sellos
+     * asignados.
      */
+    public void imprimirSellosActual() {
+        imprimirSellos(this.prepedidoActual);
+    }
+
     public void imprimirSellos(ec.com.infinityone.modelo.PrepedidoSolicitud ps) {
+        this.rutaPdfGenerado = null;
+        this.pdfStream = null;
         if (ps == null) {
             return;
         }
@@ -1992,7 +2036,8 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                     if (nombreArchivo == null || !nombreArchivo.toLowerCase().endsWith(".pdf")) {
                         nombreArchivo = "SellosUsados.pdf";
                     }
-                    this.pdfStream = new DefaultStreamedContent(new FileInputStream(f), "application/pdf", nombreArchivo);
+                    this.pdfStream = new DefaultStreamedContent(new FileInputStream(f), "application/pdf",
+                            nombreArchivo);
                     return;
                 }
             }
@@ -2013,8 +2058,10 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                         ? ps.getPrepedido().getCodigocliente().getNombrecomercial()
                         : "";
                 fallback.setNombrecliente(nomCli != null ? nomCli : "");
-                fallback.setPlaca(ps.getPrepedido().getCodigoautotanque() != null ? ps.getPrepedido().getCodigoautotanque() : "");
-                fallback.setNombreconductor(ps.getPrepedido().getCedulaconductor() != null ? ps.getPrepedido().getCedulaconductor() : "");
+                fallback.setPlaca(
+                        ps.getPrepedido().getCodigoautotanque() != null ? ps.getPrepedido().getCodigoautotanque() : "");
+                fallback.setNombreconductor(
+                        ps.getPrepedido().getCedulaconductor() != null ? ps.getPrepedido().getCedulaconductor() : "");
                 fallback.setSelloconcatenado("");
                 generarReporteAux(fallback);
                 if (this.rutaPdfGenerado != null) {
@@ -2063,6 +2110,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
         if (yaProcesado) {
             obtenerAutotanque();
+            obtenerConductores();
             cargarDatosSoloLectura(ps);
             return;
         }
@@ -2181,6 +2229,33 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             this.autotanque = atTemp;
         }
 
+        // 2b) Conductor guardado en el UsoSello (puede ser distinto al conductor por
+        // defecto del autotanque)
+        String nomCondGuardado = envio.getNombreconductor() != null ? envio.getNombreconductor().trim() : "";
+        this.cedulaConductorSeleccionado = null;
+        if (this.listaConductores == null) {
+            this.listaConductores = new ArrayList<>();
+        }
+        if (!nomCondGuardado.isEmpty()) {
+            for (Conductor c : this.listaConductores) {
+                if (c != null && c.getNombre() != null && c.getNombre().trim().equalsIgnoreCase(nomCondGuardado)
+                        && c.getCedularuc() != null && !c.getCedularuc().trim().isEmpty()) {
+                    this.cedulaConductorSeleccionado = c.getCedularuc().trim();
+                    break;
+                }
+            }
+            if (this.cedulaConductorSeleccionado == null) {
+                Conductor condGuardado = new Conductor();
+                condGuardado.setCedularuc(CONDUCTOR_GUARDADO_KEY);
+                condGuardado.setNombre(nomCondGuardado);
+                condGuardado.setActivo(false);
+                this.listaConductores.add(0, condGuardado);
+                this.cedulaConductorSeleccionado = CONDUCTOR_GUARDADO_KEY;
+            }
+        } else {
+            seleccionarConductorDeAutotanque();
+        }
+
         // 3) Notas de pedido (np1..np6)
         List<String> nps = new ArrayList<>();
         if (envio.getNp1() != null && !envio.getNp1().trim().isEmpty()
@@ -2224,27 +2299,63 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
     private void asignarSelloEnIndice(UsoSello target, int indice, BigInteger valor) {
         switch (indice) {
-            case 0: target.setSello1(valor); break;
-            case 1: target.setSello2(valor); break;
-            case 2: target.setSello3(valor); break;
-            case 3: target.setSello4(valor); break;
-            case 4: target.setSello5(valor); break;
-            case 5: target.setSello6(valor); break;
-            case 6: target.setSello7(valor); break;
-            case 7: target.setSello8(valor); break;
-            case 8: target.setSello9(valor); break;
-            case 9: target.setSello10(valor); break;
-            case 10: target.setSello11(valor); break;
-            case 11: target.setSello12(valor); break;
-            case 12: target.setSello13(valor); break;
-            case 13: target.setSello14(valor); break;
-            case 14: target.setSello15(valor); break;
-            case 15: target.setSello16(valor); break;
-            default: break;
+            case 0:
+                target.setSello1(valor);
+                break;
+            case 1:
+                target.setSello2(valor);
+                break;
+            case 2:
+                target.setSello3(valor);
+                break;
+            case 3:
+                target.setSello4(valor);
+                break;
+            case 4:
+                target.setSello5(valor);
+                break;
+            case 5:
+                target.setSello6(valor);
+                break;
+            case 6:
+                target.setSello7(valor);
+                break;
+            case 7:
+                target.setSello8(valor);
+                break;
+            case 8:
+                target.setSello9(valor);
+                break;
+            case 9:
+                target.setSello10(valor);
+                break;
+            case 10:
+                target.setSello11(valor);
+                break;
+            case 11:
+                target.setSello12(valor);
+                break;
+            case 12:
+                target.setSello13(valor);
+                break;
+            case 13:
+                target.setSello14(valor);
+                break;
+            case 14:
+                target.setSello15(valor);
+                break;
+            case 15:
+                target.setSello16(valor);
+                break;
+            default:
+                break;
         }
     }
 
-    /** Abre el visor modal de PDF usando exactamente la misma logica de imprimirSellos. */
+    /**
+     * Abre el visor modal de PDF usando exactamente la misma logica de
+     * imprimirSellos.
+     */
     public void abrirVisorPdfDesdeDialogo() {
         if (this.prepedidoActual == null) {
             return;
@@ -2272,6 +2383,214 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         } catch (Exception e) {
             e.printStackTrace();
             this.dialogo(FacesMessage.SEVERITY_ERROR, "Error al abrir el PDF de sellos: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Prefija en el combo de conductores el conductor asociado al autotanque
+     * seleccionado, permitiendo luego elegir otro de la lista.
+     */
+    private void seleccionarConductorDeAutotanque() {
+        this.cedulaConductorSeleccionado = null;
+        if (this.autotanque == null || this.autotanque.getCedularuc() == null) {
+            return;
+        }
+        Conductor condAuto = this.autotanque.getCedularuc();
+        String cedAuto = condAuto.getCedularuc() != null ? condAuto.getCedularuc().trim() : "";
+        String nomAuto = condAuto.getNombre() != null ? condAuto.getNombre().trim() : "";
+        if (this.listaConductores == null) {
+            this.listaConductores = new ArrayList<>();
+        }
+        if (!cedAuto.isEmpty()) {
+            for (Conductor c : this.listaConductores) {
+                if (c != null && c.getCedularuc() != null && c.getCedularuc().trim().equalsIgnoreCase(cedAuto)) {
+                    this.cedulaConductorSeleccionado = c.getCedularuc().trim();
+                    return;
+                }
+            }
+            Conductor copia = new Conductor();
+            copia.setCedularuc(cedAuto);
+            copia.setNombre(nomAuto);
+            copia.setActivo(condAuto.getActivo());
+            this.listaConductores.add(0, copia);
+            this.cedulaConductorSeleccionado = cedAuto;
+        } else if (!nomAuto.isEmpty()) {
+            for (Conductor c : this.listaConductores) {
+                if (c != null && c.getNombre() != null && c.getNombre().trim().equalsIgnoreCase(nomAuto)
+                        && c.getCedularuc() != null && !c.getCedularuc().trim().isEmpty()) {
+                    this.cedulaConductorSeleccionado = c.getCedularuc().trim();
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Devuelve el nombre del conductor elegido en el combo (respaldo: el del
+     * autotanque).
+     */
+    private String obtenerNombreConductorSeleccionado() {
+        if (this.cedulaConductorSeleccionado != null && !this.cedulaConductorSeleccionado.trim().isEmpty()
+                && this.listaConductores != null) {
+            String cedBuscada = this.cedulaConductorSeleccionado.trim();
+            for (Conductor c : this.listaConductores) {
+                if (c != null && c.getCedularuc() != null && c.getCedularuc().trim().equalsIgnoreCase(cedBuscada)) {
+                    return c.getNombre() != null ? c.getNombre().trim() : "";
+                }
+            }
+        }
+        if (this.autotanque != null && this.autotanque.getCedularuc() != null
+                && this.autotanque.getCedularuc().getNombre() != null) {
+            return this.autotanque.getCedularuc().getNombre().trim();
+        }
+        return "";
+    }
+
+    public String formatearEtiquetaConductor(Conductor c) {
+        if (c == null) {
+            return "";
+        }
+        String ced = c.getCedularuc() != null ? c.getCedularuc().trim() : "";
+        String nom = c.getNombre() != null ? c.getNombre().trim() : "";
+        if (!ced.isEmpty() && !CONDUCTOR_GUARDADO_KEY.equals(ced) && !nom.isEmpty()) {
+            return ced + " - " + nom;
+        }
+        return !nom.isEmpty() ? nom : ced;
+    }
+
+    public String getCedulaConductorSeleccionado() {
+        return cedulaConductorSeleccionado;
+    }
+
+    public void setCedulaConductorSeleccionado(String cedulaConductorSeleccionado) {
+        this.cedulaConductorSeleccionado = cedulaConductorSeleccionado;
+    }
+
+    /**
+     * Cuando una solicitud NPB (Banco) no tenia numeronp en detalleprepedido ("0"),
+     * al procesar sus sellos se persiste np1 en detalleprepedido.numeronp
+     * (conservando notapedidobco = true). Asi al recargar la pantalla el cruce con
+     * usosello es 100% exacto por numero de NP y nunca marca como SEL a un NPB sin
+     * sellos.
+     */
+    private void vincularNpEnDetallePrepedidoSiFalta(String np1) {
+        try {
+            if (np1 == null || np1.trim().isEmpty() || "0".equals(np1.trim())
+                    || this.prepedidoActual == null
+                    || this.prepedidoActual.getPrepedido() == null
+                    || this.prepedidoActual.getPrepedido().getPrepedidoPK() == null
+                    || this.prepedidoActual.getDetalle() == null) {
+                return;
+            }
+            String np1Trim = np1.trim();
+            ec.com.infinityone.modelo.PrepedidoPK prePk = this.prepedidoActual.getPrepedido().getPrepedidoPK();
+            String usuarioAct = (dataUser != null && dataUser.getUser() != null
+                    && dataUser.getUser().getNombrever() != null)
+                            ? dataUser.getUser().getNombrever()
+                            : "ADMIN";
+
+            for (ec.com.infinityone.modelo.Detalleprepedido detalle : this.prepedidoActual.getDetalle()) {
+                if (detalle == null || detalle.getProducto() == null || detalle.getProducto().getCodigo() == null) {
+                    continue;
+                }
+                String actualNp = detalle.getNumeronp() != null ? detalle.getNumeronp().trim() : "";
+                if (!actualNp.isEmpty() && !"0".equals(actualNp) && !"00".equals(actualNp)
+                        && !"null".equalsIgnoreCase(actualNp)) {
+                    continue; // ya tiene numeronp (caso NPI)
+                }
+
+                String codigoMedida = "01";
+                if (detalle.getDetalleprepedidoPK() != null
+                        && detalle.getDetalleprepedidoPK().getCodigomedida() != null) {
+                    codigoMedida = detalle.getDetalleprepedidoPK().getCodigomedida().trim();
+                }
+
+                JSONObject jsonPayload = new JSONObject();
+                JSONObject pkJson = new JSONObject();
+                pkJson.put("codigoabastecedora", prePk.getCodigoabastecedora().trim());
+                pkJson.put("codigocomercializadora", prePk.getCodigocomercializadora().trim());
+                pkJson.put("numero", prePk.getNumero().trim());
+                pkJson.put("codigoproducto", detalle.getProducto().getCodigo().trim());
+                pkJson.put("codigomedida", codigoMedida);
+                jsonPayload.put("detalleprepedidoPK", pkJson);
+
+                jsonPayload.put("volumennaturalrequerido",
+                        detalle.getVolumennaturalrequerido() != null ? detalle.getVolumennaturalrequerido()
+                                : BigDecimal.ZERO);
+                jsonPayload.put("volumennaturalautorizado",
+                        detalle.getVolumennaturalautorizado() != null ? detalle.getVolumennaturalautorizado()
+                                : BigDecimal.ZERO);
+                jsonPayload.put("usuarioactual",
+                        (detalle.getUsuarioactual() != null && !detalle.getUsuarioactual().trim().isEmpty())
+                                ? detalle.getUsuarioactual().trim()
+                                : usuarioAct);
+
+                jsonPayload.put("selloinicial", detalle.getSelloinicial() != null ? detalle.getSelloinicial() : 0);
+                jsonPayload.put("sellofinal", detalle.getSellofinal() != null ? detalle.getSellofinal() : 0);
+                jsonPayload.put("compartimento1",
+                        detalle.getCompartimento1() != null ? detalle.getCompartimento1() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento2",
+                        detalle.getCompartimento2() != null ? detalle.getCompartimento2() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento3",
+                        detalle.getCompartimento3() != null ? detalle.getCompartimento3() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento4",
+                        detalle.getCompartimento4() != null ? detalle.getCompartimento4() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento5",
+                        detalle.getCompartimento5() != null ? detalle.getCompartimento5() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento6",
+                        detalle.getCompartimento6() != null ? detalle.getCompartimento6() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento7",
+                        detalle.getCompartimento7() != null ? detalle.getCompartimento7() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento8",
+                        detalle.getCompartimento8() != null ? detalle.getCompartimento8() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento9",
+                        detalle.getCompartimento9() != null ? detalle.getCompartimento9() : BigDecimal.ZERO);
+                jsonPayload.put("compartimento10",
+                        detalle.getCompartimento10() != null ? detalle.getCompartimento10() : BigDecimal.ZERO);
+
+                JSONObject medidaJson = new JSONObject();
+                medidaJson.put("codigo", codigoMedida);
+                jsonPayload.put("medida", medidaJson);
+
+                JSONObject productoJson = new JSONObject();
+                productoJson.put("codigo", detalle.getProducto().getCodigo().trim());
+                JSONObject areaMercadeoJson = new JSONObject();
+                areaMercadeoJson.put("codigo", "01");
+                productoJson.put("codigoareamercadeo", areaMercadeoJson);
+                jsonPayload.put("producto", productoJson);
+
+                jsonPayload.put("activo", detalle.getActivo() != null ? detalle.getActivo() : true);
+                if (detalle.getNotapedidobco() != null) {
+                    jsonPayload.put("notapedidobco", detalle.getNotapedidobco());
+                }
+                if (detalle.getAutorizado() != null) {
+                    jsonPayload.put("autorizado", detalle.getAutorizado());
+                }
+                jsonPayload.put("numeronp", np1Trim);
+
+                String direcc = Fichero.getRUTASERVICIOSPERSISTENCIA().trim()
+                        + "ec.com.infinity.modelo.detalleprepedido/porId";
+                HttpURLConnection conn = (HttpURLConnection) new URL(direcc).openConnection();
+                conn.setDoOutput(true);
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Content-type", "application/json; charset=UTF-8");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                try (java.io.OutputStreamWriter out = new java.io.OutputStreamWriter(conn.getOutputStream(), "UTF-8")) {
+                    out.write(jsonPayload.toString());
+                    out.flush();
+                }
+                int code = conn.getResponseCode();
+                if (code == 200 || code == 204) {
+                    detalle.setNumeronp(np1Trim);
+                    this.prepedidoActual.setNumeroNotaPedidoGenerada(np1Trim);
+                } else {
+                    System.out.println("FT:: vincularNpEnDetallePrepedidoSiFalta HTTP " + code);
+                }
+                conn.disconnect();
+            }
+        } catch (Exception ex) {
+            System.out.println("FT:: Error vinculando NP de sellos al detalleprepedido: " + ex.getMessage());
         }
     }
 
