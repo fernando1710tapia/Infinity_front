@@ -988,6 +988,7 @@ public class GuiasRemisionBean extends ReusableBean implements Serializable {
         String hora = "";
         SimpleDateFormat formato = new SimpleDateFormat("dd/MM/yyyy");
         String path = "";
+        int adicionalPesqueroNaviero = 0;
         try {
             if (contadorArchivosOk > 0 && contadorArchivosMal == 0) {
                 FacesMessage message = new FacesMessage("Se Intentará cargar a InfinityOne " + contadorArchivosOk + " archivos. con información");
@@ -1094,6 +1095,7 @@ public class GuiasRemisionBean extends ReusableBean implements Serializable {
                                 //dos primeros digitos codigoInterno                
                                 consulGuia.setCodigoareamercadeo((eElement.getElementsByTagName("codigoInterno").item(0).getTextContent()).substring(0, 2));
                                 consulGuia.setCodigoproducto(eElement.getElementsByTagName("codigoInterno").item(0).getTextContent());
+                                 
                                 //<detAdicional nombre="Unidad de Medida" valor="GALS"/> valor                                                    
                                 int j;
                                 for (j = 0; j < eElement.getElementsByTagName("campoAdicional").item(6).getTextContent().length(); j++) {
@@ -1120,12 +1122,23 @@ public class GuiasRemisionBean extends ReusableBean implements Serializable {
                                 consulGuia.setFechafactura(formato.parse(fechaFact));
                                 //codigocliente <campoAdicional nombre="Codigo Cliente">02010677  ESTACION DE SERVICIO SANTA ANA</campoAdicional> -- 8primeros
                                 consulGuia.setCodigocliente((eElement.getElementsByTagName("campoAdicional").item(1).getTextContent()).substring(0, 8));
-                                consulGuia.setCompartimento1(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(7).getTextContent()));
-                                consulGuia.setCompartimento2(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(8).getTextContent()));
-                                consulGuia.setCompartimento3(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(9).getTextContent()));
-                                consulGuia.setCompartimento4(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(10).getTextContent()));
-                                consulGuia.setCompartimento5(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(11).getTextContent()));
-                                consulGuia.setCompartimento6(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(12).getTextContent()));
+
+                                if("06".equalsIgnoreCase(consulGuia.getCodigoareamercadeo().trim())){
+                                adicionalPesqueroNaviero = 1; 
+                                consulGuia.setMuellematricula((eElement.getElementsByTagName("campoAdicional").item(7).getTextContent()).trim());
+                                    System.out.println("FT::. GUIA DE NAVIEROS:"+consulGuia.getCodigoproducto());
+                                }else{
+                                adicionalPesqueroNaviero = 0;
+                                consulGuia.setMuellematricula("ND");
+                                System.out.println("FT::. GUIA DE LIMPIOS:"+consulGuia.getCodigoproducto());
+                                }
+                                
+                                consulGuia.setCompartimento1(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(7+adicionalPesqueroNaviero).getTextContent()));
+                                consulGuia.setCompartimento2(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(8+adicionalPesqueroNaviero).getTextContent()));
+                                consulGuia.setCompartimento3(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(9+adicionalPesqueroNaviero).getTextContent()));
+                                consulGuia.setCompartimento4(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(10+adicionalPesqueroNaviero).getTextContent()));
+                                consulGuia.setCompartimento5(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(11+adicionalPesqueroNaviero).getTextContent()));
+                                consulGuia.setCompartimento6(Integer.valueOf(eElement.getElementsByTagName("campoAdicional").item(12+adicionalPesqueroNaviero).getTextContent()));
                                 //numero factura <campoAdicional nombre="PedidoFacturaFecha">0200011200102000000009610/07/2022</campoAdicional> -- 15 caracteres despues de numero oe
                                 consulGuia.setNumerofactura(eElement.getElementsByTagName("campoAdicional").item(4).getTextContent().substring(8, 23));
                                 consulGuia.setCedulaconductor(eElement.getElementsByTagName("campoAdicional").item(0).getTextContent().substring(0, 10));
@@ -1297,7 +1310,9 @@ public class GuiasRemisionBean extends ReusableBean implements Serializable {
                 break;
             }
         }
-        if (bandera) {
+    //    if (bandera) {
+    //FT:: 2026-12-07 se modifica para hacer OPCIONAL los sellos
+            if (true) {
             if (!listaConsultaGuiaArchivoSubida.isEmpty()) {
                 arregloJSON.addAll(addItemsArregloJSON(listaConsultaGuiaArchivoSubida));
                 addItemsGuias(arregloJSON);
@@ -1355,7 +1370,8 @@ public class GuiasRemisionBean extends ReusableBean implements Serializable {
             obj.put("fechafactura", sdf.format(consulGuia.get(i).getFechafactura()));
             obj.put("numeroautorizacion", consulGuia.get(i).getNumeroautorizacion());
             obj.put("fechaautorizacion", consulGuia.get(i).getFechaautorizacion());
-            obj.put("direstablecimiento", consulGuia.get(i).getDirestablecimiento());
+            obj.put("direstablecimiento", consulGuia.get(i).getDirestablecimiento()); 
+            obj.put("muellematricula", consulGuia.get(i).getMuellematricula().trim());
             listObjEnvRest.add(obj);
             obj = new JSONObject();
             objPK = new JSONObject();

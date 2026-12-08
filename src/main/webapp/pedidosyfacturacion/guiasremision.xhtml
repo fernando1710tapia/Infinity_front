@@ -510,12 +510,12 @@
                                         <p:inputText value="{guia.nombreconductor}"  />
                                     </p:column>--> 
                                     <p:column headerText="Sello Inicial"  width="8%">
-                                        <p:inputText value="#{guia1.selloinicial}"  required="true" >
+                                        <p:inputText value="#{guia1.selloinicial}"  required="false" >
                                             <p:ajax event="change" /> 
                                         </p:inputText>
                                     </p:column>
                                     <p:column headerText="Sello Final" width="8%">
-                                        <p:inputText value="#{guia1.sellofinal}" required="true" >
+                                        <p:inputText value="#{guia1.sellofinal}" required="false" >
                                              <p:ajax event="change" listener="#{guiasRemisionBean.calcularCantidadSellos(guia1)}" update="dt-products1" />
                                         </p:inputText>
                                     </p:column>

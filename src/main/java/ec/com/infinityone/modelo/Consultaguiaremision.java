@@ -80,6 +80,8 @@ public class Consultaguiaremision implements Serializable {
     private String fechaautorizacion;
 
     private String direstablecimiento;
+    
+    private String muellematricula;
 
     public Consultaguiaremision() {
     }
@@ -387,4 +389,14 @@ public class Consultaguiaremision implements Serializable {
         return true;
     }
 
+    public String getMuellematricula() {
+        return muellematricula;
+    }
+
+    public void setMuellematricula(String muellematricula) {
+        this.muellematricula = muellematricula;
+    }
+
+    
+    
 }
