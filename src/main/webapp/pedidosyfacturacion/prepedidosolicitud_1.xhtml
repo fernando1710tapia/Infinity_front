@@ -1711,7 +1711,8 @@
                                             <p:selectOneMenu id="ci" value="#{usoSellosPrepedidoBean.autotanque}"
                                                 title="Placa" panelStyle="width:175px" style="width: 100%;"
                                                 autoWidth="false" filter="true" filterMatchMode="startsWith"
-                                                converter="converterg" required="#{not usoSellosPrepedidoBean.soloLecturaSellos}"
+                                                converter="converterg"
+                                                required="#{not usoSellosPrepedidoBean.soloLecturaSellos}"
                                                 requiredMessage="Seleccione placa"
                                                 disabled="#{usoSellosPrepedidoBean.soloLecturaSellos}">
                                                 <f:selectItem noSelectionOption="true" itemLabel="Placa"
@@ -1736,7 +1737,8 @@
                                                 value="#{usoSellosPrepedidoBean.cedulaConductorSeleccionado}"
                                                 title="Conductor" panelStyle="max-width: 400px;" style="width: 100%;"
                                                 autoWidth="false" filter="true" filterMatchMode="contains"
-                                                required="#{not usoSellosPrepedidoBean.soloLecturaSellos}" requiredMessage="Seleccione conductor"
+                                                required="#{not usoSellosPrepedidoBean.soloLecturaSellos}"
+                                                requiredMessage="Seleccione conductor"
                                                 disabled="#{usoSellosPrepedidoBean.soloLecturaSellos}">
                                                 <f:selectItem noSelectionOption="true" itemLabel="Conductor"
                                                     itemValue="#{null}" />
@@ -1762,6 +1764,63 @@
                                     </div>
 
                                 </div>
+
+                                <p:outputPanel id="panelUsaSellosModal"
+                                    rendered="#{usoSellosPrepedidoBean.mostrarColumnasUsaSellos}">
+                                    <div
+                                        style="border: 1px solid #4a5d73; border-radius: 6px; padding: 12px 16px 6px 16px; margin: 0 0 18px 0;">
+                                        <div
+                                            style="font-weight: bold; font-size: 0.95rem; margin-bottom: 12px; letter-spacing: 0.3px;">
+                                            COMERCIALIZADORA Y TERMINAL QUE HA USADO ESTOS SELLOS
+                                        </div>
+                                        <div class="ui-fluid p-formgrid p-grid">
+                                            <div class="p-field p-col-12 p-md-6">
+                                                <p:outputLabel for="comerUsaSellosModal"
+                                                    value="Comercializadora Uso Sellos:" />
+                                                <div class="ui-inputgroup">
+                                                    <span class="ui-inputgroup-addon">
+                                                        <i class="fa fa-shopping-cart"></i>
+                                                    </span>
+                                                    <p:selectOneMenu id="comerUsaSellosModal"
+                                                        value="#{usoSellosPrepedidoBean.codComerUsaSellos}"
+                                                        title="Comercializadora Uso Sellos" panelStyle="width:280px"
+                                                        style="width: 100%;" autoWidth="false" filter="true"
+                                                        filterMatchMode="contains"
+                                                        disabled="#{usoSellosPrepedidoBean.soloLecturaSellos}">
+                                                        <f:selectItem noSelectionOption="true" itemLabel="Seleccione..."
+                                                            itemValue="#{null}" />
+                                                        <f:selectItems
+                                                            value="#{usoSellosPrepedidoBean.listaComercializadora}"
+                                                            var="comerUsa" itemLabel="#{comerUsa.objRelacionado}"
+                                                            itemValue="#{comerUsa.codigo}" />
+                                                        <p:ajax event="change" process="@this" update="@none" />
+                                                    </p:selectOneMenu>
+                                                </div>
+                                            </div>
+                                            <div class="p-field p-col-12 p-md-6">
+                                                <p:outputLabel for="termUsaSellosModal" value="Terminal Uso Sellos:" />
+                                                <div class="ui-inputgroup">
+                                                    <span class="ui-inputgroup-addon">
+                                                        <i class="fa fa-shopping-cart"></i>
+                                                    </span>
+                                                    <p:selectOneMenu id="termUsaSellosModal"
+                                                        value="#{usoSellosPrepedidoBean.codTerminalUsaSellos}"
+                                                        title="Terminal Uso Sellos" panelStyle="width:280px"
+                                                        style="width: 100%;" autoWidth="false" filter="true"
+                                                        filterMatchMode="contains"
+                                                        disabled="#{usoSellosPrepedidoBean.soloLecturaSellos}">
+                                                        <f:selectItem noSelectionOption="true" itemLabel="Seleccione..."
+                                                            itemValue="#{null}" />
+                                                        <f:selectItems value="#{usoSellosPrepedidoBean.listaTermianles}"
+                                                            var="terUsa" itemLabel="#{terUsa.codigo} - #{terUsa.nombre}"
+                                                            itemValue="#{terUsa.codigo}" />
+                                                        <p:ajax event="change" process="@this" update="@none" />
+                                                    </p:selectOneMenu>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </p:outputPanel>
 
                                 <div class="p-field p-col-12 p-md-12">
                                     <p:outputLabel id="np">Notas de pedido: </p:outputLabel>
@@ -1907,7 +1966,7 @@
                                     </p:toolbarGroup>
                                 </p:toolbar> -->
                 </p:outputPanel>
-                <p:outputPanel rendered="#{usoSellosPrepedidoBean.mostrarPantallaAsignar}">
+                <p:outputPanel id="panelBotonesSellos" rendered="#{usoSellosPrepedidoBean.mostrarPantallaAsignar}">
                     <div class="p-grid">
                         <div class="p-field p-col-12 p-md-12"></div>
                         <div class="p-field p-col-12 p-md-6">
@@ -1915,22 +1974,25 @@
                             <p:commandButton value="Procesar" icon="pi pi-check"
                                 rendered="#{not usoSellosPrepedidoBean.soloLecturaSellos}"
                                 actionListener="#{usoSellosPrepedidoBean.adquirirUsoSello(true)}"
-                                update=":form:messages :form:dt-products :formPdfSellos"
+                                update=":form:messages :form:dt-products :formPdfSellos :formSellos:panelBotonesSellos"
                                 styleClass="p-mr-2" process="@form"
                                 onstart="if(PF('blockUIWidget')){PF('blockUIWidget').block();}"
                                 oncomplete="if(PF('blockUIWidget')){PF('blockUIWidget').unblock();}" />
 
                             <p:commandButton value="Ver PDF" icon="pi pi-file-pdf"
-                                rendered="#{usoSellosPrepedidoBean.soloLecturaSellos}"
-                                ajax="false"
+                                rendered="#{usoSellosPrepedidoBean.soloLecturaSellos}" ajax="false"
                                 actionListener="#{usoSellosPrepedidoBean.imprimirSellosActual()}"
                                 styleClass="ui-button-info p-mr-2">
                                 <p:fileDownload value="#{usoSellosPrepedidoBean.pdfStream}" />
                             </p:commandButton>
 
+                            <p:commandButton value="Ver PDF" icon="pi pi-file-pdf" type="button"
+                                rendered="#{not usoSellosPrepedidoBean.soloLecturaSellos and usoSellosPrepedidoBean.archivoListo}"
+                                onclick="abrirVisorPdfSellos()" styleClass="ui-button-info p-mr-2" />
+
                             <p:commandButton value="#{usoSellosPrepedidoBean.soloLecturaSellos ? 'Cerrar' : 'Cancelar'}"
-                                icon="pi pi-times" type="button"
-                                styleClass="ui-button-secondary" onclick="PF('sellosDialog').hide()" />
+                                icon="pi pi-times" type="button" styleClass="ui-button-secondary"
+                                onclick="PF('sellosDialog').hide()" />
                         </div>
                     </div>
                 </p:outputPanel>
@@ -1938,9 +2000,8 @@
         </p:dialog>
 
         <!-- Visor PDF de sellos: se abre automaticamente al procesar con 200 (sin bloqueo de pop-ups) -->
-        <p:dialog widgetVar="pdfSellosDialog" header="Comprobante de Sellos" width="80%" modal="true"
-            showEffect="fade" responsive="true" draggable="false" resizable="false"
-            onHide="limpiarVisorPdfSellos()">
+        <p:dialog widgetVar="pdfSellosDialog" header="Comprobante de Sellos" width="80%" modal="true" showEffect="fade"
+            responsive="true" draggable="false" resizable="false" onHide="limpiarVisorPdfSellos()">
             <h:form id="formPdfSellos">
                 <h:outputText id="pdfSellosBase64Data" value="#{usoSellosPrepedidoBean.pdfBase64}"
                     style="display:none;" />
@@ -1952,14 +2013,14 @@
                         styleClass="ui-button-info">
                         <p:fileDownload value="#{usoSellosPrepedidoBean.pdfStream}" />
                     </p:commandButton>
-                    <p:commandButton value="Cerrar" icon="pi pi-times" type="button"
-                        styleClass="ui-button-secondary" onclick="PF('pdfSellosDialog').hide()" />
+                    <p:commandButton value="Cerrar" icon="pi pi-times" type="button" styleClass="ui-button-secondary"
+                        onclick="PF('pdfSellosDialog').hide()" />
                 </div>
             </h:form>
         </p:dialog>
 
         <script type="text/javascript">
-        /* <![CDATA[ */
+            /* <![CDATA[ */
             var _pdfSellosBlobUrl = null;
             function abrirVisorPdfSellos() {
                 var el = document.getElementById('formPdfSellos:pdfSellosBase64Data');
@@ -1980,6 +2041,9 @@
                 var blob = new Blob([bytes], { type: 'application/pdf' });
                 _pdfSellosBlobUrl = URL.createObjectURL(blob);
                 PF('pdfSellosDialog').show();
+                if (PF('pdfSellosDialog').moveToTop) {
+                    PF('pdfSellosDialog').moveToTop();
+                }
                 var iframe = document.getElementById('iframePdfSellos');
                 if (iframe) {
                     iframe.src = _pdfSellosBlobUrl;
@@ -1995,7 +2059,7 @@
                     _pdfSellosBlobUrl = null;
                 }
             }
-        /* ]]> */
+            /* ]]> */
         </script>
 
 

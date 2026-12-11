@@ -1247,7 +1247,8 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
 
     /**
      * Interpreta el campo notaPedidoBco / notapedidobco del JSON de
-     * buscarprepedidosgestionintegral (puede llegar como boolean o String SI/S/true/1).
+     * buscarprepedidosgestionintegral (puede llegar como boolean o String
+     * SI/S/true/1).
      */
     private boolean parsearBanderaNpBanco(JSONObject nt) {
         if (nt == null) {
@@ -1290,7 +1291,8 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
         }
         try {
             SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy/MM/dd");
-            // Ampliar ventana de fecha de uso de sellos (fechaInicial - 2 dias hasta max(fechaFinal + 2 dias, hoy))
+            // Ampliar ventana de fecha de uso de sellos (fechaInicial - 2 dias hasta
+            // max(fechaFinal + 2 dias, hoy))
             Calendar calIni = Calendar.getInstance();
             calIni.setTime(fechaInicial);
             calIni.add(Calendar.DATE, -2);
@@ -1304,7 +1306,8 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
             String fI = dateFmt.format(calIni.getTime());
             String fF = dateFmt.format(calFin.getTime());
 
-            // Consultar buscarUsoSellos por cada par real (comercializadora, terminal) presente en los prepedidos
+            // Consultar buscarUsoSellos por cada par real (comercializadora, terminal)
+            // presente en los prepedidos
             java.util.Set<String> paresComerTerm = new java.util.LinkedHashSet<>();
             String cComerDefecto = (codComer != null && !codComer.trim().isEmpty()) ? codComer.trim() : "0095";
             String cTermDefecto = (codTerminal != null && !codTerminal.trim().isEmpty()) ? codTerminal.trim() : "";
@@ -1354,6 +1357,14 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                     envio.setNp1(obj.optString("np1", ""));
                     envio.setSelloconcatenado(obj.optString("selloconcatenado", ""));
                     envio.setNpconcatenada(obj.optString("npconcatenada", ""));
+                    if (obj.has("codigocomercializadorausasellos") && !obj.isNull("codigocomercializadorausasellos")) {
+                        String cUsa = obj.optString("codigocomercializadorausasellos", "").trim();
+                        envio.setCodigocomercializadorausasellos("null".equalsIgnoreCase(cUsa) ? "" : cUsa);
+                    }
+                    if (obj.has("codigoterminalusasellos") && !obj.isNull("codigoterminalusasellos")) {
+                        String tUsa = obj.optString("codigoterminalusasellos", "").trim();
+                        envio.setCodigoterminalusasellos("null".equalsIgnoreCase(tUsa) ? "" : tUsa);
+                    }
                     todosSellos.add(envio);
 
                     String np1 = envio.getNp1() != null ? envio.getNp1().trim() : "";
@@ -1374,7 +1385,8 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                 return;
             }
 
-            // Cruce exacto únicamente por número de Nota de Pedido (tanto NPI como NPB guardan su NP en numeronp al procesar sellos)
+            // Cruce exacto únicamente por número de Nota de Pedido (tanto NPI como NPB
+            // guardan su NP en numeronp al procesar sellos)
             for (PrepedidoSolicitud sol : objetivo) {
                 if (sol == null || !sol.isRegistroActivo()) {
                     continue;
@@ -5533,9 +5545,10 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                                 if (connection.getResponseCode() == 200 || connection.getResponseCode() == 204) {
                                     processados = true;
                                     det.setAutorizado("SI");
-                                    if (!pushEnviado) {
-                                        pushEnviado = notificarPrepedidoAutorizadoPys(pSolicitud);
-                                    }
+                                    // Push al autorizar prepedido DESACTIVADO
+                                    // if (!pushEnviado) {
+                                    //     pushEnviado = notificarPrepedidoAutorizadoPys(pSolicitud);
+                                    // }
                                 } else {
                                     String errResponse = getErrorStreamContent(connection);
                                     this.dialogo(FacesMessage.SEVERITY_ERROR,

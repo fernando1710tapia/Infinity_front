@@ -96,16 +96,39 @@ public class ExpoPushService {
         }
         HttpURLConnection connection = null;
         try {
+            String codCliLimpio = codigoCliente != null ? codigoCliente.trim() : "";
+            String nomCliLimpio = nombreCliente != null ? nombreCliente.trim() : "";
+            String placaLimpia = placa != null ? placa.trim() : "";
+            String detalleLimpio = detalleProductos != null ? detalleProductos.trim() : "";
+
             JSONObject data = new JSONObject();
             data.put("tipo", "SELLOS_ENTREGADOS");
-            data.put("codigoCliente", codigoCliente);
-            data.put("placa", placa);
+            if (!codCliLimpio.isEmpty()) {
+                data.put("codigoCliente", codCliLimpio);
+            }
+            if (!placaLimpia.isEmpty()) {
+                data.put("placa", placaLimpia);
+            }
 
-            // \u00d1 = N con tilde
-            String body = "SE\u00d1ORES: " + codigoCliente + " - " + nombreCliente + ". Se ha enviado tu pedido\n"
-                    + "Tanquero: " + placa + "\n"
-                    + detalleProductos + "\n"
-                    + "Para validar la llegada de los sellos utiliza la app InfinityMobile";
+            // Construir el mensaje únicamente con los datos disponibles (sin líneas vacías ni "null")
+            StringBuilder sbBody = new StringBuilder();
+            String idCliente = (!codCliLimpio.isEmpty() && !nomCliLimpio.isEmpty())
+                    ? (codCliLimpio + " - " + nomCliLimpio)
+                    : (!nomCliLimpio.isEmpty() ? nomCliLimpio : codCliLimpio);
+            if (!idCliente.isEmpty()) {
+                // \u00d1 = N con tilde
+                sbBody.append("SE\u00d1ORES: ").append(idCliente).append(". Se ha enviado tu pedido\n");
+            } else {
+                sbBody.append("Se ha enviado tu pedido\n");
+            }
+            if (!placaLimpia.isEmpty()) {
+                sbBody.append("Tanquero: ").append(placaLimpia).append("\n");
+            }
+            if (!detalleLimpio.isEmpty()) {
+                sbBody.append(detalleLimpio).append("\n");
+            }
+            sbBody.append("Para validar la llegada de los sellos utiliza la app InfinityMobile");
+            String body = sbBody.toString();
 
             JSONObject payload = new JSONObject();
             payload.put("to", pushToken);

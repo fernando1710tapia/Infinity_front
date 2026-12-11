@@ -20,6 +20,8 @@ public class EnvioUsoSello {
     private String np1;
     private String selloconcatenado;
     private String npconcatenada;
+    private String codigocomercializadorausasellos;
+    private String codigoterminalusasellos;
     
     public EnvioUsoSello() {
     }
@@ -104,5 +106,21 @@ public class EnvioUsoSello {
 
     public void setNpconcatenada(String npconcatenada) {
         this.npconcatenada = npconcatenada;
+    }
+
+    public String getCodigocomercializadorausasellos() {
+        return codigocomercializadorausasellos;
+    }
+
+    public void setCodigocomercializadorausasellos(String codigocomercializadorausasellos) {
+        this.codigocomercializadorausasellos = codigocomercializadorausasellos;
+    }
+
+    public String getCodigoterminalusasellos() {
+        return codigoterminalusasellos;
+    }
+
+    public void setCodigoterminalusasellos(String codigoterminalusasellos) {
+        this.codigoterminalusasellos = codigoterminalusasellos;
     }
 }

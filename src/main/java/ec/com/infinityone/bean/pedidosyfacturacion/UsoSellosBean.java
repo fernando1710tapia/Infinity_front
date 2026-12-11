@@ -151,6 +151,8 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
     Variable que almacena el código del cliente
      */
     private String codCliente;
+    private String codComerUsaSellos;
+    private String codTerminalUsaSellos;
     /*
     variable para establecer la fecha inicial para la busqueda 
      */
@@ -246,6 +248,8 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
         codComer = "";
         codTerminal = "";
         codCliente = "";
+        codComerUsaSellos = "";
+        codTerminalUsaSellos = "";
         ultimoSello = "";
         mostrarPantallaAsignar = false;
         //codTerminal = "";
@@ -274,8 +278,24 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
     }
 
     public void seleccionarComerc(int busqueda) {
-        if (comercializadora != null) {
+        if (comercializadora != null && comercializadora.getCodigo() != null) {
             codComer = comercializadora.getCodigo();
+            codComerUsaSellos = codComer;
+        } else {
+            codComer = "";
+            codComerUsaSellos = "";
+        }
+        if (busqueda == 1 && mostrarPantallaInicial) {
+            listaEnvioUsoSellos = new ArrayList<>();
+        }
+    }
+
+    public void alCambiarTerminalPrincipal() {
+        seleccionarTerminal(1);
+        if (terminal != null && terminal.getCodigo() != null) {
+            codTerminalUsaSellos = terminal.getCodigo();
+        } else {
+            codTerminalUsaSellos = "";
         }
     }
 
@@ -287,6 +307,9 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
     public void seleccionarTerminal(int busqueda) {
         if (terminal != null) {
             codTerminal = terminal.getCodigo();
+            if (codTerminalUsaSellos == null || codTerminalUsaSellos.trim().isEmpty()) {
+                codTerminalUsaSellos = codTerminal;
+            }
             List<Cliente> listaClientesAux = new ArrayList<>();
             listaClientes = new ArrayList<>();
             if (busqueda == 1) {
@@ -514,6 +537,7 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
     public void seleccionarComerc() {
         if (comercializadora != null) {
             codComer = comercializadora.getCodigo();
+            codComerUsaSellos = codComer;
 //            codAbas = comercializadora.getCodigoAbas();
 //            nombComer = comercializadora.getNombre();
         }
@@ -558,6 +582,10 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
                         envioUsoSello.setNp1(envioUso.getString("np1"));
                         envioUsoSello.setSelloconcatenado(envioUso.getString("selloconcatenado"));
                         envioUsoSello.setNpconcatenada(envioUso.getString("npconcatenada"));
+                        envioUsoSello.setCodigocomercializadorausasellos(
+                                leerCampoTextoJson(envioUso, "codigocomercializadorausasellos"));
+                        envioUsoSello.setCodigoterminalusasellos(
+                                leerCampoTextoJson(envioUso, "codigoterminalusasellos"));
 
                         listaEnvioUsoSellos.add(envioUsoSello);
 
@@ -819,6 +847,23 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
             usoSelloPost.put("sello1", usoSello.getSello1());
             usoSelloPost.put("usuarioactual", dataUser.getUser().getNombrever());
             usoSelloPost.put("fechahoraregistro", dateI);
+
+            String comerUsaEnviar = codComer;
+            String termUsaEnviar = codTerminal;
+            if (isMostrarColumnasUsaSellos()) {
+                if (codComerUsaSellos != null && !codComerUsaSellos.trim().isEmpty()) {
+                    comerUsaEnviar = codComerUsaSellos.trim();
+                }
+                if (codTerminalUsaSellos != null && !codTerminalUsaSellos.trim().isEmpty()
+                        && !"-1".equals(codTerminalUsaSellos.trim())) {
+                    termUsaEnviar = codTerminalUsaSellos.trim();
+                }
+            }
+            usoSelloPost.put("codigocomercializadorausasellos", comerUsaEnviar);
+            usoSelloPost.put("codigoterminalusasellos", termUsaEnviar);
+
+            usoSelloImpresion.setCodigocomercializadorausasellos(comerUsaEnviar);
+            usoSelloImpresion.setCodigoterminalusasellos(termUsaEnviar);
 
             if (esInsert && !esEdicionGlobal) {
                 SUCCESS_CODE = usoSellosServicio.adquirirUsoSellos(usoSelloPost);
@@ -1433,6 +1478,22 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
         codComer = envioUsoSello.getCodigocomercializadora();
         codTerminal = envioUsoSello.getCodigoterminal();
         codCliente = envioUsoSello.getCodigocliente();
+        if (listaComercializadora != null && codComer != null) {
+            for (ComercializadoraBean c : listaComercializadora) {
+                if (c != null && codComer.equals(c.getCodigo())) {
+                    this.comercializadora = c;
+                    break;
+                }
+            }
+        }
+        String comerUsaGuardada = envioUsoSello.getCodigocomercializadorausasellos();
+        codComerUsaSellos = (comerUsaGuardada != null && !comerUsaGuardada.trim().isEmpty())
+                ? comerUsaGuardada.trim()
+                : codComer;
+        String termUsaGuardado = envioUsoSello.getCodigoterminalusasellos();
+        codTerminalUsaSellos = (termUsaGuardado != null && !termUsaGuardado.trim().isEmpty())
+                ? termUsaGuardado.trim()
+                : codTerminal;
 //        clienteAux = envioUsoSello.getCodigocliente(); 
         ultimoSello = "";
         listaEnvioUsoSellos = new ArrayList<>();
@@ -1657,6 +1718,80 @@ public class UsoSellosBean extends ReusableBean implements Serializable {
     public void setFechaUso(Date fechaUso) {
         this.fechaUso = fechaUso;
     }
-    
-    
+
+    public String getCodComerUsaSellos() {
+        return codComerUsaSellos;
+    }
+
+    public void setCodComerUsaSellos(String codComerUsaSellos) {
+        this.codComerUsaSellos = codComerUsaSellos;
+    }
+
+    public String getCodTerminalUsaSellos() {
+        return codTerminalUsaSellos;
+    }
+
+    public void setCodTerminalUsaSellos(String codTerminalUsaSellos) {
+        this.codTerminalUsaSellos = codTerminalUsaSellos;
+    }
+
+    private String leerCampoTextoJson(JSONObject obj, String key) {
+        if (obj == null || key == null || !obj.has(key) || obj.isNull(key)) {
+            return "";
+        }
+        String val = obj.optString(key, "").trim();
+        return "null".equalsIgnoreCase(val) ? "" : val;
+    }
+
+    public boolean isMostrarColumnasUsaSellos() {
+        String codigo = (comercializadora != null && comercializadora.getCodigo() != null)
+                ? comercializadora.getCodigo().trim()
+                : (codComer != null ? codComer.trim() : "");
+        return "0010".equals(codigo) || "0029".equals(codigo) || "7017".equals(codigo);
+    }
+
+    public String formatearComercializadoraUsaSellos(String codigo) {
+        if (codigo == null) {
+            return "";
+        }
+        String cod = codigo.trim();
+        if (cod.isEmpty() || "null".equalsIgnoreCase(cod)) {
+            return "";
+        }
+        if (listaComercializadora != null) {
+            for (ComercializadoraBean c : listaComercializadora) {
+                if (c != null && c.getCodigo() != null && c.getCodigo().trim().equalsIgnoreCase(cod)) {
+                    if (c.getNombre() != null && !c.getNombre().trim().isEmpty()) {
+                        return c.getCodigo().trim() + " - " + c.getNombre().trim();
+                    }
+                    if (c.getObjRelacionado() != null && !c.getObjRelacionado().trim().isEmpty()) {
+                        return c.getObjRelacionado().trim();
+                    }
+                    return c.getCodigo().trim();
+                }
+            }
+        }
+        return cod;
+    }
+
+    public String formatearTerminalUsaSellos(String codigo) {
+        if (codigo == null) {
+            return "";
+        }
+        String cod = codigo.trim();
+        if (cod.isEmpty() || "null".equalsIgnoreCase(cod)) {
+            return "";
+        }
+        if (listaTermianles != null) {
+            for (Terminal t : listaTermianles) {
+                if (t != null && t.getCodigo() != null && t.getCodigo().trim().equalsIgnoreCase(cod)) {
+                    if (t.getNombre() != null && !t.getNombre().trim().isEmpty()) {
+                        return t.getCodigo().trim() + " - " + t.getNombre().trim();
+                    }
+                    return t.getCodigo().trim();
+                }
+            }
+        }
+        return cod;
+    }
 }

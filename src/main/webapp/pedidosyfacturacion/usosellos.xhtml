@@ -112,6 +112,18 @@
                                 <p:column headerText="Nombre Cliente" filterBy="#{unenviousoSello.nombrecliente}" width="15%">
                                     <h:outputText value="#{unenviousoSello.nombrecliente}" />
                                 </p:column>
+                                <p:column headerText="Comercializadora Usa-Sellos"
+                                          rendered="#{usosellosBean.mostrarColumnasUsaSellos}"
+                                          filterBy="#{usosellosBean.formatearComercializadoraUsaSellos(unenviousoSello.codigocomercializadorausasellos)}"
+                                          filterMatchMode="contains" width="12%">
+                                    <h:outputText value="#{usosellosBean.formatearComercializadoraUsaSellos(unenviousoSello.codigocomercializadorausasellos)}" />
+                                </p:column>
+                                <p:column headerText="Terminal-Usa-Sellos"
+                                          rendered="#{usosellosBean.mostrarColumnasUsaSellos}"
+                                          filterBy="#{usosellosBean.formatearTerminalUsaSellos(unenviousoSello.codigoterminalusasellos)}"
+                                          filterMatchMode="contains" width="12%">
+                                    <h:outputText value="#{usosellosBean.formatearTerminalUsaSellos(unenviousoSello.codigoterminalusasellos)}" />
+                                </p:column>
                                 <p:column exportable="false">
                                     <p:commandButton icon="pi pi-pencil" update="form :formNuevo" actionListener="#{usosellosBean.editarUsoSello(unenviousoSello,true)}"
                                                      styleClass="edit-button rounded-button ui-button-success" process="@this"> 
@@ -174,7 +186,7 @@
                                                            var="ter"                                               
                                                            itemLabel="#{ter.codigo}-#{ter.nombre}"
                                                            itemValue="#{ter}" />
-                                            <p:ajax event="change" listener="#{usosellosBean.seleccionarTerminal(1)}" update="cliente"/>
+                                            <p:ajax event="change" listener="#{usosellosBean.alCambiarTerminalPrincipal()}" update="cliente panelUsaSellos"/>
                                         </p:selectOneMenu> 
                                     </div> 
                                 </div>
@@ -276,6 +288,56 @@
                                               style="width:250px;" />
 
                             </div>
+
+                            <p:outputPanel id="panelUsaSellos">
+                                <p:outputPanel rendered="#{usosellosBean.mostrarColumnasUsaSellos}">
+                                    <div style="border: 1px solid #4a5d73; border-radius: 6px; padding: 12px 16px 6px 16px; margin: 10px 0 16px 0;">
+                                        <div style="font-weight: bold; font-size: 0.95rem; margin-bottom: 12px; letter-spacing: 0.3px;">
+                                            COMERCIALIZADORA Y TERMINAL QUE HA USADO ESTOS SELLOS
+                                        </div>
+                                        <div class="ui-fluid p-formgrid p-grid">
+                                            <div class="p-field p-col-12 p-md-6">
+                                                <p:outputLabel for="comerUsaSellos" value="Comercializadora Uso Sellos:" />
+                                                <div class="ui-inputgroup">
+                                                    <span class="ui-inputgroup-addon">
+                                                        <i class="fa fa-shopping-cart"></i>
+                                                    </span>
+                                                    <p:selectOneMenu id="comerUsaSellos" value="#{usosellosBean.codComerUsaSellos}"
+                                                                     title="Comercializadora Uso Sellos"
+                                                                     panelStyle="width:260px" style="min-width: 80%;"
+                                                                     autoWidth="false" filter="true" filterMatchMode="contains">
+                                                        <f:selectItem noSelectionOption="true" itemLabel="Seleccione..." itemValue="#{null}" />
+                                                        <f:selectItems value="#{usosellosBean.listaComercializadora}"
+                                                                       var="comerUsa"
+                                                                       itemLabel="#{comerUsa.objRelacionado}"
+                                                                       itemValue="#{comerUsa.codigo}" />
+                                                        <p:ajax event="change" process="@this" update="@none" />
+                                                    </p:selectOneMenu>
+                                                </div>
+                                            </div>
+                                            <div class="p-field p-col-12 p-md-6">
+                                                <p:outputLabel for="termUsaSellos" value="Terminal Uso Sellos:" />
+                                                <div class="ui-inputgroup">
+                                                    <span class="ui-inputgroup-addon">
+                                                        <i class="fa fa-shopping-cart"></i>
+                                                    </span>
+                                                    <p:selectOneMenu id="termUsaSellos" value="#{usosellosBean.codTerminalUsaSellos}"
+                                                                     title="Terminal Uso Sellos"
+                                                                     panelStyle="width:260px" style="min-width: 80%;"
+                                                                     autoWidth="false" filter="true" filterMatchMode="contains">
+                                                        <f:selectItem noSelectionOption="true" itemLabel="Seleccione..." itemValue="#{null}" />
+                                                        <f:selectItems value="#{usosellosBean.listaTermianles}"
+                                                                       var="terUsa"
+                                                                       itemLabel="#{terUsa.codigo} - #{terUsa.nombre}"
+                                                                       itemValue="#{terUsa.codigo}" />
+                                                        <p:ajax event="change" process="@this" update="@none" />
+                                                    </p:selectOneMenu>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </p:outputPanel>
+                            </p:outputPanel>
 
                             <div class="p-field p-col-12 p-md-12">
                                 <p:outputLabel id="np" >Notas Pedido: </p:outputLabel>  

@@ -73,6 +73,10 @@ public class UsoSello implements Serializable{
     
     private Timestamp fechahoraregistro;
 
+    private String codigocomercializadorausasellos;
+
+    private String codigoterminalusasellos;
+
     public UsoSello() {
     }
 
@@ -330,6 +334,19 @@ public class UsoSello implements Serializable{
         this.fechahoraregistro = fechahoraregistro;
     }
 
-    
-    
+    public String getCodigocomercializadorausasellos() {
+        return codigocomercializadorausasellos;
+    }
+
+    public void setCodigocomercializadorausasellos(String codigocomercializadorausasellos) {
+        this.codigocomercializadorausasellos = codigocomercializadorausasellos;
+    }
+
+    public String getCodigoterminalusasellos() {
+        return codigoterminalusasellos;
+    }
+
+    public void setCodigoterminalusasellos(String codigoterminalusasellos) {
+        this.codigoterminalusasellos = codigoterminalusasellos;
+    }
 }

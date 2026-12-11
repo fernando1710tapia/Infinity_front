@@ -223,6 +223,9 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
     /** Cédula/RUC del conductor seleccionado en el combo del modal Sellos. */
     private String cedulaConductorSeleccionado;
 
+    private String codComerUsaSellos;
+    private String codTerminalUsaSellos;
+
     /**
      * Constructor por defecto
      */
@@ -288,6 +291,8 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         archivoListo = false;
         rutaPdfGenerado = null;
         cedulaConductorSeleccionado = null;
+        codComerUsaSellos = "";
+        codTerminalUsaSellos = "";
     }
 
     public void obtenerComercializadora() {
@@ -742,74 +747,151 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             if (codComer == null || !"2".equals(codComer.trim().replaceFirst("^0+(?!$)", ""))) {
                 return; // solo comercializadora PYS
             }
-            String fecha = new SimpleDateFormat("yyyy/MM/dd").format(fechaUso);
-            String placa = autotanque.getPlaca();
-            JSONArray items = usoSellosServicio.buscarSellosCliente(codComer, codTerminal, placa, fecha);
-            if (items == null || items.length() == 0) {
-                System.out.println("[ExpoPush] Sellos: sin pedidos para placa " + placa + " fecha " + fecha);
-                return;
+            Date fechaConsulta = fechaUso != null ? fechaUso : new Date();
+            String fecha = new SimpleDateFormat("yyyy/MM/dd").format(fechaConsulta);
+            String placa = (autotanque != null && autotanque.getPlaca() != null) ? autotanque.getPlaca().trim() : "";
+            if (placa.isEmpty() && this.prepedidoActual != null && this.prepedidoActual.getPrepedido() != null
+                    && this.prepedidoActual.getPrepedido().getCodigoautotanque() != null) {
+                placa = this.prepedidoActual.getPrepedido().getCodigoautotanque().trim();
             }
 
             // Solo las notas de pedido de ESTE guardado (np1..np6); la consulta devuelve
             // todo lo de la placa en la fecha, incluidos despachos anteriores.
             java.util.Set<String> npsGuardado = new java.util.HashSet<>();
-            Object[] nps = { usoSello.getNp1(), usoSello.getNp2(), usoSello.getNp3(), usoSello.getNp4(),
-                    usoSello.getNp5(), usoSello.getNp6() };
-            for (Object np : nps) {
-                if (np != null && !np.toString().trim().isEmpty() && !"0".equals(np.toString().trim())) {
-                    npsGuardado.add(np.toString().trim());
+            if (usoSello != null) {
+                Object[] nps = { usoSello.getNp1(), usoSello.getNp2(), usoSello.getNp3(), usoSello.getNp4(),
+                        usoSello.getNp5(), usoSello.getNp6() };
+                for (Object np : nps) {
+                    if (np != null && !np.toString().trim().isEmpty() && !"0".equals(np.toString().trim())) {
+                        npsGuardado.add(np.toString().trim());
+                    }
                 }
             }
-            System.out.println("[ExpoPush] Sellos: NP del guardado=" + npsGuardado + ", items recibidos="
-                    + items.length());
-            for (int i = 0; i < items.length(); i++) {
-                if (!items.isNull(i)) {
-                    JSONObject d = items.getJSONObject(i);
-                    System.out.println("[ExpoPush]   item numero=" + d.optString("numero") + " cliente="
-                            + d.optString("codigocliente") + " producto=" + d.optString("nombreproducto")
-                            + " vol=" + d.optString("volumennaturalautorizado") + " np1=" + d.optString("np1"));
-                }
-            }
+
+            JSONArray items = (!placa.isEmpty() && codTerminal != null && !codTerminal.trim().isEmpty())
+                    ? usoSellosServicio.buscarSellosCliente(codComer, codTerminal, placa, fecha)
+                    : null;
+            int totalItems = items != null ? items.length() : 0;
+            System.out.println("[ExpoPush] Sellos: NP del guardado=" + npsGuardado + ", items recibidos=" + totalItems);
 
             // cliente -> nombre ; cliente -> (producto -> volumen)
             Map<String, String> nombres = new java.util.LinkedHashMap<>();
             Map<String, Map<String, BigDecimal>> productos = new java.util.LinkedHashMap<>();
-            for (int i = 0; i < items.length(); i++) {
-                if (items.isNull(i)) {
-                    continue;
+            if (items != null && items.length() > 0) {
+                for (int i = 0; i < items.length(); i++) {
+                    if (!items.isNull(i)) {
+                        JSONObject d = items.getJSONObject(i);
+                        System.out.println("[ExpoPush]   item numero=" + d.optString("numero") + " cliente="
+                                + d.optString("codigocliente") + " producto=" + d.optString("nombreproducto")
+                                + " vol=" + d.optString("volumennaturalautorizado") + " np1=" + d.optString("np1"));
+                    }
                 }
-                JSONObject it = items.getJSONObject(i);
-                if (!npsGuardado.isEmpty() && !npsGuardado.contains(it.optString("numero", "").trim())) {
-                    continue; // nota de pedido de otro despacho
+                for (int i = 0; i < items.length(); i++) {
+                    if (items.isNull(i)) {
+                        continue;
+                    }
+                    JSONObject it = items.getJSONObject(i);
+                    if (!npsGuardado.isEmpty() && !npsGuardado.contains(it.optString("numero", "").trim())) {
+                        continue; // nota de pedido de otro despacho
+                    }
+                    String cli = it.optString("codigocliente", "").trim();
+                    if (cli.isEmpty()) {
+                        continue;
+                    }
+                    nombres.putIfAbsent(cli, it.optString("nombrecliente", "").trim());
+                    String prod = it.optString("nombreproducto", "").trim();
+                    if (prod.endsWith(".")) {
+                        prod = prod.substring(0, prod.length() - 1).trim();
+                    }
+                    BigDecimal vol;
+                    try {
+                        vol = new BigDecimal(it.optString("volumennaturalautorizado", "0").trim());
+                    } catch (NumberFormatException nfe) {
+                        vol = BigDecimal.ZERO;
+                    }
+                    Map<String, BigDecimal> prodsCli = productos.computeIfAbsent(cli,
+                            k -> new java.util.LinkedHashMap<>());
+                    if (!prod.isEmpty() || vol.compareTo(BigDecimal.ZERO) > 0) {
+                        prodsCli.merge(prod, vol, BigDecimal::add);
+                    }
                 }
-                String cli = it.optString("codigocliente", "").trim();
-                if (cli.isEmpty()) {
-                    continue;
+            }
+
+            // Respaldo para flujo de Banco (NPB) o cuando la NP no existe en notapedido de Infinity:
+            // armar con los datos disponibles en pantalla / prepedidoActual.
+            String cliLocal = codCliente != null ? codCliente.trim() : "";
+            String nomCliLocal = (clienteAux != null && clienteAux.getNombrecomercial() != null)
+                    ? clienteAux.getNombrecomercial().trim()
+                    : "";
+            if (this.prepedidoActual != null && this.prepedidoActual.getPrepedido() != null
+                    && this.prepedidoActual.getPrepedido().getCodigocliente() != null) {
+                Cliente cliPrep = this.prepedidoActual.getPrepedido().getCodigocliente();
+                if (cliLocal.isEmpty() && cliPrep.getClientePK() != null && cliPrep.getClientePK().getCodigo() != null) {
+                    cliLocal = cliPrep.getClientePK().getCodigo().trim();
                 }
-                nombres.putIfAbsent(cli, it.optString("nombrecliente", "").trim());
-                String prod = it.optString("nombreproducto", "").trim();
-                if (prod.endsWith(".")) {
-                    prod = prod.substring(0, prod.length() - 1).trim();
+                if (nomCliLocal.isEmpty() && cliPrep.getNombrecomercial() != null) {
+                    nomCliLocal = cliPrep.getNombrecomercial().trim();
                 }
-                BigDecimal vol;
-                try {
-                    vol = new BigDecimal(it.optString("volumennaturalautorizado", "0").trim());
-                } catch (NumberFormatException nfe) {
-                    vol = BigDecimal.ZERO;
+            }
+
+            boolean esFlujoBanco = (this.prepedidoActual != null && this.prepedidoActual.isGeneradaNpBanco());
+            if (!cliLocal.isEmpty() && (productos.isEmpty() || (esFlujoBanco && !productos.containsKey(cliLocal)))) {
+                System.out.println("[ExpoPush] Sellos: usando datos disponibles del prepedido/flujo Banco para cliente "
+                        + cliLocal);
+                nombres.putIfAbsent(cliLocal, nomCliLocal);
+                Map<String, BigDecimal> prodsCli = productos.computeIfAbsent(cliLocal,
+                        k -> new java.util.LinkedHashMap<>());
+                if (this.prepedidoActual != null && this.prepedidoActual.getDetalle() != null) {
+                    for (ec.com.infinityone.modelo.Detalleprepedido det : this.prepedidoActual.getDetalle()) {
+                        if (det == null || Boolean.FALSE.equals(det.getActivo())) {
+                            continue;
+                        }
+                        if (det.getAutorizado() != null && !"SI".equalsIgnoreCase(det.getAutorizado().trim())) {
+                            continue;
+                        }
+                        BigDecimal volAut = det.getVolumennaturalautorizado() != null
+                                ? det.getVolumennaturalautorizado()
+                                : BigDecimal.ZERO;
+                        if (volAut.compareTo(BigDecimal.ZERO) <= 0) {
+                            continue;
+                        }
+                        String prod = (det.getProducto() != null && det.getProducto().getNombre() != null)
+                                ? det.getProducto().getNombre().trim()
+                                : "";
+                        if (prod.endsWith(".")) {
+                            prod = prod.substring(0, prod.length() - 1).trim();
+                        }
+                        prodsCli.merge(prod, volAut, BigDecimal::add);
+                    }
                 }
-                productos.computeIfAbsent(cli, k -> new java.util.LinkedHashMap<>()).merge(prod, vol,
-                        BigDecimal::add);
+            }
+
+            if (productos.isEmpty()) {
+                System.out.println("[ExpoPush] Sellos: sin datos de cliente para notificar en placa " + placa);
+                return;
             }
 
             for (Map.Entry<String, Map<String, BigDecimal>> e : productos.entrySet()) {
                 String cli = e.getKey();
                 StringBuilder detalle = new StringBuilder();
                 for (Map.Entry<String, BigDecimal> p : e.getValue().entrySet()) {
+                    String nomProd = p.getKey() != null ? p.getKey().trim() : "";
+                    BigDecimal volProd = p.getValue();
+                    boolean tieneVol = volProd != null && volProd.compareTo(BigDecimal.ZERO) > 0;
+                    if (nomProd.isEmpty() && !tieneVol) {
+                        continue;
+                    }
                     if (detalle.length() > 0) {
                         detalle.append(" ; ");
                     }
-                    detalle.append(p.getKey()).append(" ")
-                            .append(p.getValue().stripTrailingZeros().toPlainString()).append(" galones");
+                    if (!nomProd.isEmpty() && tieneVol) {
+                        detalle.append(nomProd).append(" ")
+                                .append(volProd.stripTrailingZeros().toPlainString()).append(" galones");
+                    } else if (!nomProd.isEmpty()) {
+                        detalle.append(nomProd);
+                    } else {
+                        detalle.append(volProd.stripTrailingZeros().toPlainString()).append(" galones");
+                    }
                 }
                 String token = usuarioServicioPush.obtenerPushTokenActivo(cli);
                 if (token == null) {
@@ -1041,6 +1123,22 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
             usoSelloPost.put("usuarioactual", dataUser.getUser().getNombrever());
             usoSelloPost.put("fechahoraregistro", dateI);
 
+            String comerUsaEnviar = codComer;
+            String termUsaEnviar = codTerminal;
+            if (isMostrarColumnasUsaSellos()) {
+                if (codComerUsaSellos != null && !codComerUsaSellos.trim().isEmpty()) {
+                    comerUsaEnviar = codComerUsaSellos.trim();
+                }
+                if (codTerminalUsaSellos != null && !codTerminalUsaSellos.trim().isEmpty()
+                        && !"-1".equals(codTerminalUsaSellos.trim())) {
+                    termUsaEnviar = codTerminalUsaSellos.trim();
+                }
+            }
+            usoSelloPost.put("codigocomercializadorausasellos", comerUsaEnviar);
+            usoSelloPost.put("codigoterminalusasellos", termUsaEnviar);
+            usoSelloImpresion.setCodigocomercializadorausasellos(comerUsaEnviar);
+            usoSelloImpresion.setCodigoterminalusasellos(termUsaEnviar);
+
             if (esInsert && !esEdicionGlobal) {
                 SUCCESS_CODE = usoSellosServicio.adquirirUsoSellos(usoSelloPost);
             } else {
@@ -1078,6 +1176,10 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                         + " EN EL ELSE DEL if (SUCCESS_CODE == 200) {");
                 respuestavalidarExistenciaSelloUsado = "- No se ha podido asignar los sellos a los pedidos, Verifique si se está duplicando la primera Nota de Pedido";
                 generarReporteAuxFalla(respuestavalidarExistenciaSelloUsado);
+                if (this.archivoListo && this.pdfBase64 != null && !this.pdfBase64.isEmpty()) {
+                    org.primefaces.PrimeFaces.current().ajax().update("formPdfSellos", "formSellos:panelBotonesSellos");
+                    org.primefaces.PrimeFaces.current().executeScript("abrirVisorPdfSellos();");
+                }
             }
 
         } else {
@@ -1087,11 +1189,12 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                                 + respuestavalidarExistenciaSelloUsado);
                 this.usosellosBeanMensajeError = "Los sellos (" + respuestavalidarExistenciaSelloUsado
                         + ") No existen en el inventario de sellos recibidos en su terminal. REVISE POR FAVOR! ";
-                // this.dialogo(FacesMessage.SEVERITY_FATAL, "Los sellos (" +
-                // respuestavalidarExistenciaSelloUsado + ") No existen en el inventario de
-                // sellos recibidos en su terminal. REVISE POR FAVOR! ");
-                // PrimeFaces.current().executeScript("PF('errorDialog').show()");
+                this.dialogo(FacesMessage.SEVERITY_ERROR, this.usosellosBeanMensajeError);
                 generarReporteAuxFalla(respuestavalidarExistenciaSelloUsado);
+                if (this.archivoListo && this.pdfBase64 != null && !this.pdfBase64.isEmpty()) {
+                    org.primefaces.PrimeFaces.current().ajax().update("formPdfSellos", "formSellos:panelBotonesSellos");
+                    org.primefaces.PrimeFaces.current().executeScript("abrirVisorPdfSellos();");
+                }
             } else {
                 this.dialogo(FacesMessage.SEVERITY_WARN,
                         "Los campos comercializadora, terminal, cliente y autotanque son requeridos, por favor complete la información solicitada");
@@ -1482,34 +1585,30 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
     // CODIGO PARA LA IMPRESION DE USOSELLOS EN JASPER
     public void generarReporteAuxFalla(String sellosInvalidos) {
-        // String path = "C:\\archivos\\Template\\notapedido.jrxml";
-        String rutaGuardar = Fichero.getCARPETAREPORTES();
-        String path = Fichero.getCARPETAREPORTES() + "/usosellosinbdd.jrxml";
-        String prefijo = "";
-        System.out.println("FT:: metodo.generarReporte PATH:" + path);
-        String sellosConcatenadosParaImpresion = "";
+        this.rutaPdfGenerado = null;
+        this.pdfStream = null;
+        this.pdfBase64 = null;
+        this.archivoListo = false;
 
-        switch (codComer) {
-            case "0095":
-                prefijo = "PR";
-                break;
-            case "0008":
-                prefijo = "PR";
-                break;
-            default:
-                prefijo = "";
+        String rutaGuardar = Fichero.getCARPETAREPORTES();
+        File archivoJrxml = new File(rutaGuardar, "usosellosinbdd.jrxml");
+        if (!archivoJrxml.exists() && Fichero.getRUTAREPORTE() != null && !Fichero.getRUTAREPORTE().trim().isEmpty()) {
+            File alternativo = new File(Fichero.getRUTAREPORTE().trim(), "usosellosinbdd.jrxml");
+            if (alternativo.exists()) {
+                rutaGuardar = Fichero.getRUTAREPORTE().trim();
+                archivoJrxml = alternativo;
+            }
         }
+        String path = archivoJrxml.getAbsolutePath();
+        System.out.println("FT:: metodo.generarReporte PATH:" + path);
         System.out.println(
                 "FT::. METODO generarReporteAuxFalla(String sellosInvalidos)::. sellosInvalidos" + sellosInvalidos);
 
-        InputStream file = null;
-        try {
-            file = new FileInputStream(new File(path));
-
+        String codComerPdf = codComer != null ? codComer : "";
+        try (InputStream file = new FileInputStream(archivoJrxml)) {
             JasperReport reporte = JasperCompileManager.compileReport(file);
-            BufferedImage image = ImageIO.read(new File(Fichero.getCARPETAREPORTES() + "/logo" + codComer + ".jpeg"));
-            // BufferedImage image = ImageIO.read(new
-            // File("C:\\archivos\\Template\\logo.jpg"));
+            File archivoLogo = new File(rutaGuardar, "logo" + codComerPdf + ".jpeg");
+            BufferedImage image = archivoLogo.exists() ? ImageIO.read(archivoLogo) : null;
             Map parametro = new HashMap();
 
             parametro.put("sellos", sellosInvalidos);
@@ -1517,41 +1616,40 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                     "REGISTRO NO GRABADO!\nLos sellos de este formulario NO existen en su inventario"
                             + "\nPOR FAVOR, CORRIJA LA INFORMACIÓN");
 
-            if (sellosInvalidos.equalsIgnoreCase(
+            if (sellosInvalidos != null && sellosInvalidos.equalsIgnoreCase(
                     "- No se ha podido asignar los sellos a los pedidos, Verifique si se está duplicando la primera Nota de Pedido")) {
-
                 parametro.put("sellos", sellosInvalidos);
                 parametro.put("actorcomercial", "REGISTRO NO GRABADO!\n" + sellosInvalidos);
             }
 
             parametro.put("logo", image);
 
-            // System.out.println("PARAMETROS: " + parametro);
-            ////////// ftftftft Connection conexion = conexionJasperBD();
             JRDataSource conexion = new JREmptyDataSource();
-
-            // System.out.println("CONEXIÓN: " + conexion);
             JasperPrint print = JasperFillManager.fillReport(reporte, parametro, conexion);
 
-            // File directory = new File("C:\\Archivos");
             File directory = new File(rutaGuardar);
+            if (!directory.exists()) {
+                directory.mkdirs();
+            }
             String nombreDocumento = "SellosUsados";
-            String fechaArchivo = (new Date().toString());
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss");
+            String fechaArchivo = sdf.format(new Date());
 
-            File pdf = File.createTempFile(nombreDocumento + "_" + fechaArchivo, ".pdf", directory);
-            JasperExportManager.exportReportToPdfStream(print, new FileOutputStream(pdf));
-            File initialFile = new File(pdf.getAbsolutePath());
-            InputStream targetStream = new FileInputStream(initialFile);
+            File pdf = File.createTempFile(nombreDocumento + "_" + fechaArchivo + "_", ".pdf", directory);
+            try (FileOutputStream fos = new FileOutputStream(pdf)) {
+                JasperExportManager.exportReportToPdfStream(print, fos);
+            }
+            byte[] pdfBytes = java.nio.file.Files.readAllBytes(pdf.toPath());
             this.rutaPdfGenerado = pdf.getAbsolutePath();
-            // pdfStream = new DefaultStreamedContent();
-            pdfStream = new DefaultStreamedContent(targetStream, "application/pdf",
-                    nombreDocumento + (new Date()).toString() + ".pdf");
-            // DefaultStreamedContent.builder().contentType("application/pdf").name(nombreDocumento
-            // + ".pdf").stream(() -> new FileInputStream(targetStream)).build();
+            this.pdfBase64 = java.util.Base64.getEncoder().encodeToString(pdfBytes);
+            this.archivoListo = true;
+            pdfStream = new DefaultStreamedContent(new java.io.ByteArrayInputStream(pdfBytes), "application/pdf",
+                    nombreDocumento + "_" + fechaArchivo + ".pdf");
             System.out.println("FT::. CREANDO ARCHIVO. " + pdf.getAbsolutePath());
 
         } catch (Exception ex) {
-            // ex.printStackTrace();
+            this.archivoListo = false;
+            this.pdfBase64 = null;
             System.out.println("Excepcion: " + ex);
         }
     }
@@ -2295,6 +2393,18 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
                 }
             }
         }
+
+        // 5) Comercializadora y Terminal Uso Sellos guardados (si existen)
+        if (envio.getCodigocomercializadorausasellos() != null
+                && !envio.getCodigocomercializadorausasellos().trim().isEmpty()
+                && !"null".equalsIgnoreCase(envio.getCodigocomercializadorausasellos().trim())) {
+            this.codComerUsaSellos = envio.getCodigocomercializadorausasellos().trim();
+        }
+        if (envio.getCodigoterminalusasellos() != null
+                && !envio.getCodigoterminalusasellos().trim().isEmpty()
+                && !"null".equalsIgnoreCase(envio.getCodigoterminalusasellos().trim())) {
+            this.codTerminalUsaSellos = envio.getCodigoterminalusasellos().trim();
+        }
     }
 
     private void asignarSelloEnIndice(UsoSello target, int indice, BigInteger valor) {
@@ -2632,6 +2742,12 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         if (ps == null || ps.getPrepedido() == null) {
             return;
         }
+        if (listaComercializadora == null || listaComercializadora.isEmpty()) {
+            listaComercializadora = comerServicio.obtenerComercializadorasActivas();
+        }
+        if (listaTermianles == null || listaTermianles.isEmpty()) {
+            obtenerTerminales();
+        }
         ec.com.infinityone.modelo.Prepedido pp = ps.getPrepedido();
 
         String cCom = null;
@@ -2643,6 +2759,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         }
         if (cCom != null && !cCom.isEmpty()) {
             codComer = cCom;
+            codComerUsaSellos = cCom.trim();
             if (listaComercializadora != null) {
                 for (ComercializadoraBean c : listaComercializadora) {
                     if (c != null && cCom.equals(c.getCodigo())) {
@@ -2655,6 +2772,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
         if (pp.getCodigoterminal() != null && pp.getCodigoterminal().getCodigo() != null) {
             codTerminal = pp.getCodigoterminal().getCodigo();
+            codTerminalUsaSellos = codTerminal.trim();
             if (listaTermianles != null) {
                 for (Terminal t : listaTermianles) {
                     if (t != null && codTerminal.equals(t.getCodigo())) {
@@ -2692,5 +2810,26 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
     public void setTituloDialogo(String tituloDialogo) {
         this.tituloDialogo = tituloDialogo;
+    }
+
+    public boolean isMostrarColumnasUsaSellos() {
+        String codigo = codComer != null ? codComer.trim() : "";
+        return "0010".equals(codigo) || "0029".equals(codigo) || "7017".equals(codigo);
+    }
+
+    public String getCodComerUsaSellos() {
+        return codComerUsaSellos;
+    }
+
+    public void setCodComerUsaSellos(String codComerUsaSellos) {
+        this.codComerUsaSellos = codComerUsaSellos;
+    }
+
+    public String getCodTerminalUsaSellos() {
+        return codTerminalUsaSellos;
+    }
+
+    public void setCodTerminalUsaSellos(String codTerminalUsaSellos) {
+        this.codTerminalUsaSellos = codTerminalUsaSellos;
     }
 }
