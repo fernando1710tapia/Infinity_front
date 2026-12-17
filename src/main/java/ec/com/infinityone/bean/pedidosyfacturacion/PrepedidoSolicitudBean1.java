@@ -948,6 +948,9 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
 
     public void obtenerPrepedidos() throws ParseException {
         try {
+            // Preservar en memoria cualquier volumen digitado en filas NUE antes de recargar
+            sincronizarBorradoresVolumen();
+
             // Sincronizar terminal y codTerminal si alguno viene nulo o vacio
             if ((codTerminal == null || codTerminal.trim().isEmpty()) && terminal != null
                     && terminal.getCodigo() != null) {
@@ -1155,6 +1158,19 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
 
                                         dp.setAutorizado(nt.optString("autorizado", ""));
                                         dp.setActivo(nt.optBoolean("activo", true));
+                                        String claveVol = claveDetalleVolumen(parseNpPK, p.getCodigo());
+                                        if (!claveVol.isEmpty()) {
+                                            if (Boolean.TRUE.equals(dp.getActivo())
+                                                    && !"SI".equalsIgnoreCase(dp.getAutorizado())) {
+                                                java.math.BigDecimal borrador = mapaVolumenesDigitados.get(claveVol);
+                                                if (borrador != null
+                                                        && borrador.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                                                    dp.setVolumennaturalautorizado(borrador);
+                                                }
+                                            } else {
+                                                mapaVolumenesDigitados.remove(claveVol);
+                                            }
+                                        }
                                         boolean esNpBanco = parsearBanderaNpBanco(nt);
                                         dp.setNotapedidobco(esNpBanco);
 
@@ -2355,8 +2371,9 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
     }
 
     public void dialogoAnulacionPrepedido(PrepedidoSolicitud envNP) {
+        sincronizarBorradoresVolumen();
         boolean esNpb = "NPB".equals(obtenerCodigoEstado(envNP));
-        if ("SI".equals(envNP.getEstadoAutorizado()) && !esNpb) {
+        if (esPrepedidoAutorizado(envNP) && !esNpb) {
             this.dialogo(FacesMessage.SEVERITY_ERROR, "No se puede anular un prepedido que ya está autorizado.");
             return;
         }
@@ -2503,6 +2520,7 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
      * es correcto abre la confirmacion.
      */
     public void validarAutorizacionDirecta(PrepedidoSolicitud ps) {
+        sincronizarBorradoresVolumen();
         if (ps == null || ps.getDetalle() == null) {
             this.dialogo(FacesMessage.SEVERITY_ERROR, "No hay prepedido seleccionado o detalles vacíos.");
             return;
@@ -2598,11 +2616,6 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
     public void cancelarAutorizacion() {
         if (this.envNP != null) {
             this.envNP.setAutorizar(false);
-            if (this.envNP.getDetalle() != null) {
-                for (ec.com.infinityone.modelo.Detalleprepedido det : this.envNP.getDetalle()) {
-                    det.setVolumennaturalautorizado(java.math.BigDecimal.ZERO);
-                }
-            }
             PrimeFaces.current().executeScript("PF('autorizarDialog').hide()");
         }
     }
@@ -2784,14 +2797,98 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
         this.listPrepedidoCompleta = listPrepedidoCompleta;
     }
 
+    private final java.util.Map<String, java.math.BigDecimal> mapaVolumenesDigitados = new java.util.HashMap<>();
+
+    private String claveDetalleVolumen(PrepedidoPK pk, String codProducto) {
+        if (pk == null || pk.getNumero() == null || codProducto == null || codProducto.trim().isEmpty()) {
+            return "";
+        }
+        String abas = pk.getCodigoabastecedora() != null ? pk.getCodigoabastecedora().trim() : "";
+        String com = pk.getCodigocomercializadora() != null ? pk.getCodigocomercializadora().trim() : "";
+        return abas + "_" + com + "_" + pk.getNumero().trim() + "_" + codProducto.trim();
+    }
+
+    public void registrarVolumenDigitado(PrepedidoSolicitud ps, Detalleprepedido det) {
+        if (ps == null || ps.getPrepedido() == null || det == null || det.getProducto() == null) {
+            return;
+        }
+        String clave = claveDetalleVolumen(ps.getPrepedido().getPrepedidoPK(), det.getProducto().getCodigo());
+        if (clave.isEmpty()) {
+            return;
+        }
+        if ("SI".equalsIgnoreCase(det.getAutorizado()) || !ps.isRegistroActivo()) {
+            mapaVolumenesDigitados.remove(clave);
+            return;
+        }
+        java.math.BigDecimal vol = det.getVolumennaturalautorizado();
+        if (vol != null && vol.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            mapaVolumenesDigitados.put(clave, vol);
+        } else {
+            mapaVolumenesDigitados.remove(clave);
+        }
+    }
+
+    public void sincronizarBorradoresVolumen() {
+        List<PrepedidoSolicitud> fuente = (listPrepedidoCompleta != null && !listPrepedidoCompleta.isEmpty())
+                ? listPrepedidoCompleta
+                : listPrepedido;
+        if (fuente == null) {
+            return;
+        }
+        for (PrepedidoSolicitud ps : fuente) {
+            if (ps == null || ps.getPrepedido() == null || ps.getDetalle() == null) {
+                continue;
+            }
+            for (Detalleprepedido det : ps.getDetalle()) {
+                registrarVolumenDigitado(ps, det);
+            }
+        }
+    }
+
+    private void limpiarBorradoresPrepedido(PrepedidoSolicitud ps) {
+        if (ps == null || ps.getPrepedido() == null || ps.getDetalle() == null) {
+            return;
+        }
+        for (Detalleprepedido det : ps.getDetalle()) {
+            if (det != null && det.getProducto() != null) {
+                String clave = claveDetalleVolumen(ps.getPrepedido().getPrepedidoPK(), det.getProducto().getCodigo());
+                if (!clave.isEmpty()) {
+                    mapaVolumenesDigitados.remove(clave);
+                }
+            }
+        }
+    }
+
+    public boolean esPrepedidoAutorizado(PrepedidoSolicitud ps) {
+        if (ps == null) {
+            return false;
+        }
+        if ("SI".equalsIgnoreCase(ps.getEstadoForzado())) {
+            return true;
+        }
+        if (ps.getDetalle() != null) {
+            for (Detalleprepedido d : ps.getDetalle()) {
+                if (d != null && "SI".equalsIgnoreCase(d.getAutorizado())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public void filtrarAutorizados() {
+        sincronizarBorradoresVolumen();
         if (listPrepedidoCompleta == null)
             return;
         if (filtroAutorizado == null || filtroAutorizado.trim().isEmpty()) {
             this.listPrepedido = new java.util.ArrayList<>(listPrepedidoCompleta);
-        } else if ("SI".equalsIgnoreCase(filtroAutorizado) || "NO".equalsIgnoreCase(filtroAutorizado)) {
+        } else if ("SI".equalsIgnoreCase(filtroAutorizado)) {
             this.listPrepedido = listPrepedidoCompleta.stream()
-                    .filter(p -> filtroAutorizado.equalsIgnoreCase(p.getEstadoAutorizado()))
+                    .filter(this::esPrepedidoAutorizado)
+                    .collect(java.util.stream.Collectors.toList());
+        } else if ("NO".equalsIgnoreCase(filtroAutorizado)) {
+            this.listPrepedido = listPrepedidoCompleta.stream()
+                    .filter(p -> !esPrepedidoAutorizado(p))
                     .collect(java.util.stream.Collectors.toList());
         } else {
             this.listPrepedido = listPrepedidoCompleta.stream()
@@ -2830,7 +2927,7 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
         if (ps.isGeneradaNpInfinity()) {
             return "NPI";
         }
-        if ("SI".equalsIgnoreCase(ps.getEstadoAutorizado()) || ps.isTodosProductosAutorizados()) {
+        if (esPrepedidoAutorizado(ps) || ps.isTodosProductosAutorizados()) {
             return "AUT";
         }
         return "NUE";
@@ -2892,7 +2989,7 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
     }
 
     public void generarNotaPedido(PrepedidoSolicitud envNP) {
-        if (!"SI".equals(envNP.getEstadoAutorizado())) {
+        if (!esPrepedidoAutorizado(envNP)) {
             this.dialogo(FacesMessage.SEVERITY_ERROR,
                     "El prepedido debe estar autorizado para generar la nota de pedido.");
             return;
@@ -3090,7 +3187,9 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
         public FilaGenerarFactura(PrepedidoSolicitud ps, ec.com.infinityone.modelo.Detalleprepedido det) {
             this.prepedidoSolicitud = ps;
             this.detalle = det;
-            if (det != null && det.getNumeronp() != null && !det.getNumeronp().trim().isEmpty()
+            boolean tieneVolumen = det != null && det.getVolumennaturalautorizado() != null
+                    && det.getVolumennaturalautorizado().compareTo(java.math.BigDecimal.ZERO) > 0;
+            if (tieneVolumen && det.getNumeronp() != null && !det.getNumeronp().trim().isEmpty()
                     && !det.getNumeronp().trim().equals("0") && !det.getNumeronp().trim().equals("00")) {
                 this.numeroNotaPedido = det.getNumeronp().trim();
             } else {
@@ -3126,8 +3225,13 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
             return numeroFactura != null && !numeroFactura.trim().isEmpty() && !"0".equals(numeroFactura.trim());
         }
 
+        public boolean isTieneVolumenAutorizado() {
+            return detalle != null && detalle.getVolumennaturalautorizado() != null
+                    && detalle.getVolumennaturalautorizado().compareTo(java.math.BigDecimal.ZERO) > 0;
+        }
+
         public boolean isBloqueado() {
-            return !isTieneNotaPedido() || isGenerado();
+            return !isTieneNotaPedido() || !isTieneVolumenAutorizado() || isGenerado();
         }
     }
 
@@ -4171,6 +4275,7 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
             }
 
             if (todosExitosos) {
+                limpiarBorradoresPrepedido(this.envNP);
                 this.dialogo(FacesMessage.SEVERITY_INFO, "REGISTROS ANULADOS EXITOSAMENTE");
             } else {
                 this.dialogo(FacesMessage.SEVERITY_ERROR, "ERROR PARCIAL AL ANULAR: " + errores.toString());
@@ -5545,6 +5650,14 @@ public class PrepedidoSolicitudBean1 extends ReusableBean implements Serializabl
                                 if (connection.getResponseCode() == 200 || connection.getResponseCode() == 204) {
                                     processados = true;
                                     det.setAutorizado("SI");
+                                    if (pSolicitud.getPrepedido() != null && det.getProducto() != null) {
+                                        String cVol = claveDetalleVolumen(
+                                                pSolicitud.getPrepedido().getPrepedidoPK(),
+                                                det.getProducto().getCodigo());
+                                        if (!cVol.isEmpty()) {
+                                            mapaVolumenesDigitados.remove(cVol);
+                                        }
+                                    }
                                     // Push al autorizar prepedido DESACTIVADO
                                     // if (!pushEnviado) {
                                     //     pushEnviado = notificarPrepedidoAutorizadoPys(pSolicitud);

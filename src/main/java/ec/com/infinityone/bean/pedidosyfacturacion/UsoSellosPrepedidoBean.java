@@ -2587,6 +2587,7 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
         try {
             if (np1 == null || np1.trim().isEmpty() || "0".equals(np1.trim())
                     || this.prepedidoActual == null
+                    || !this.prepedidoActual.isGeneradaNpBanco()
                     || this.prepedidoActual.getPrepedido() == null
                     || this.prepedidoActual.getPrepedido().getPrepedidoPK() == null
                     || this.prepedidoActual.getDetalle() == null) {
@@ -2601,6 +2602,13 @@ public class UsoSellosPrepedidoBean extends ReusableBean implements Serializable
 
             for (ec.com.infinityone.modelo.Detalleprepedido detalle : this.prepedidoActual.getDetalle()) {
                 if (detalle == null || detalle.getProducto() == null || detalle.getProducto().getCodigo() == null) {
+                    continue;
+                }
+                if (Boolean.FALSE.equals(detalle.getActivo())) {
+                    continue;
+                }
+                if (detalle.getVolumennaturalautorizado() == null
+                        || detalle.getVolumennaturalautorizado().compareTo(BigDecimal.ZERO) <= 0) {
                     continue;
                 }
                 String actualNp = detalle.getNumeronp() != null ? detalle.getNumeronp().trim() : "";

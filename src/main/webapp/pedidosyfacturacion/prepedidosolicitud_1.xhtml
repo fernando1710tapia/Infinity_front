@@ -320,6 +320,7 @@
                                         <f:selectItem itemLabel="AUTORIZADAS (SI)" itemValue="SI" />
                                         <f:selectItem itemLabel="NO AUTORIZADAS (NO)" itemValue="NO" />
                                         <p:ajax event="change"
+                                            process="@this dt-products"
                                             listener="#{prepedidoSolicitudBean1.filtrarAutorizados()}"
                                             update="dt-products" />
                                     </p:selectOneMenu>
@@ -499,8 +500,12 @@
                                             decimalPlaces="0" thousandSeparator="" emptyValue="zero"
                                             inputStyle="width:72px; text-align:center; padding:2px 4px; font-size:0.85rem;"
                                             style="width:72px;">
-                                            <p:ajax event="keyup" process="@this" update=":form:totalesPanel"
-                                                delay="300" />
+                                            <p:ajax event="keyup"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" delay="250" />
+                                            <p:ajax event="change"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" />
                                         </p:inputNumber>
                                     </ui:repeat>
                                 </p:column>
@@ -521,8 +526,12 @@
                                             decimalPlaces="0" thousandSeparator="" emptyValue="zero"
                                             inputStyle="width:72px; text-align:center; padding:2px 4px; font-size:0.85rem;"
                                             style="width:72px;">
-                                            <p:ajax event="keyup" process="@this" update=":form:totalesPanel"
-                                                delay="300" />
+                                            <p:ajax event="keyup"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" delay="250" />
+                                            <p:ajax event="change"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" />
                                         </p:inputNumber>
                                     </ui:repeat>
                                 </p:column>
@@ -543,8 +552,12 @@
                                             decimalPlaces="0" thousandSeparator="" emptyValue="zero"
                                             inputStyle="width:72px; text-align:center; padding:2px 4px; font-size:0.85rem;"
                                             style="width:72px;">
-                                            <p:ajax event="keyup" process="@this" update=":form:totalesPanel"
-                                                delay="300" />
+                                            <p:ajax event="keyup"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" delay="250" />
+                                            <p:ajax event="change"
+                                                listener="#{prepedidoSolicitudBean1.registrarVolumenDigitado(prepedidoItem, det)}"
+                                                process="@this" update=":form:totalesPanel" />
                                         </p:inputNumber>
                                     </ui:repeat>
                                 </p:column>
@@ -605,7 +618,7 @@
                                     <p:commandButton icon="pi pi-briefcase"
                                         styleClass="ui-button-secondary rounded-button"
                                         disabled="#{not prepedidoItem.registroActivo or prepedidoItem.generadaNpInfinity}"
-                                        process="@this" update="@form"
+                                        process="@this dt-products" update="@form"
                                         onclick="window._dtScrollTop = document.querySelector('.ui-datatable-scrollable-body') ? document.querySelector('.ui-datatable-scrollable-body').scrollTop : 0;"
                                         oncomplete="var el = document.querySelector('.ui-datatable-scrollable-body'); if(el) el.scrollTop = window._dtScrollTop || 0;"
                                         actionListener="#{prepedidoSolicitudBean1.generarNpBanco(prepedidoItem)}"
